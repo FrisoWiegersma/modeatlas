@@ -1,0 +1,165 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/newsreader";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --font-heading: 'Newsreader Variable', Georgia, serif;
+    --shadow-float: 0 1px 2px rgb(0 0 0 / 0.05), 0 12px 32px -10px rgb(0 0 0 / 0.2);
+    --font-sans: 'Geist Variable', sans-serif;
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* ModeAtlas palette: neutral zinc surfaces, one cobalt accent. Serif type carries the style. */
+:root {
+    --panel-space: 470px; /* object panel plus gutter; PANEL_SPACE in src/lib/utils.ts is the same */
+    --background: #FAFAFA;
+    --foreground: #18181B;
+    --card: #FFFFFF;
+    --card-foreground: #18181B;
+    --popover: #FFFFFF;
+    --popover-foreground: #18181B;
+    --primary: #2D5BFF;
+    --primary-foreground: #FFFFFF;
+    --secondary: #F4F4F5;
+    --secondary-foreground: #18181B;
+    --muted: #F4F4F5;
+    --muted-foreground: #71717A;
+    --accent: #F4F4F5;
+    --accent-foreground: #18181B;
+    --destructive: #DC2626;
+    --border: #E4E4E7;
+    --input: #E4E4E7;
+    --ring: #2D5BFF;
+    --radius: 0.75rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground;
+    }
+  html {
+    @apply font-sans antialiased;
+    }
+}
+/* ---------- ModeAtlas: map ---------- */
+
+.maplibregl-map {
+    font: inherit;
+}
+/* Dots are HTML markers. The hovered or focused one rises above its neighbours, so its tooltip isn't covered. */
+.maplibregl-marker:hover,
+.maplibregl-marker:focus-within {
+    z-index: 2;
+}
+
+/* The place list: a floating card that rises out of its dot. */
+.fm-popup {
+    z-index: 3;
+}
+.fm-popup .maplibregl-popup-content {
+    padding: 0;
+    border-radius: 18px;
+    color: var(--foreground);
+    box-shadow: var(--shadow-float), 0 0 0 1px rgb(0 0 0 / 0.05);
+    transform-origin: 50% 100%;
+    animation: fm-pop 0.32s cubic-bezier(0.2, 0.9, 0.25, 1.05) both;
+}
+.fm-popup .maplibregl-popup-tip {
+    border-top-color: #fff;
+    animation: fm-fade 0.2s ease-out both;
+}
+@keyframes fm-pop {
+    from { opacity: 0; transform: translateY(8px) scale(0.96); }
+}
+@keyframes fm-fade {
+    from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .fm-popup .maplibregl-popup-content,
+    .fm-popup .maplibregl-popup-tip { animation: none; }
+}
+
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib {
+    margin: 0;
+    padding: 2px 8px;
+    border-radius: 8px 0 0 0;
+    background: rgb(255 255 255 / 0.7);
+    backdrop-filter: blur(6px);
+    color: var(--muted-foreground);
+    font-size: 10px;
+}
+.maplibregl-ctrl-attrib a { color: inherit; }
+
+/* Keep zoom and attribution to the left of the open panel. */
+.maplibregl-ctrl-bottom-right,
+.fm-map-controls { transition: right 0.3s ease-out; }
+@media (min-width: 768px) {
+    .fm-panel-open .maplibregl-ctrl-bottom-right { right: var(--panel-space); }
+    .fm-panel-open .fm-map-controls { right: var(--panel-space); }
+}
+
+/* Micrio 360° viewer: keep its points in ModeAtlas's cobalt, hide its own popup, toolbar, buttons and tour bar
+   (the "← 2/2 ×" strip a point that belongs to a Micrio tour brings up). ModeAtlas shows the stories in its own panel,
+   and zoom works with scroll and pinch. */
+micr-io {
+    --micrio-marker-color: var(--primary);
+    --micrio-marker-border-color: #fff;
+    --micrio-marker-border-size: 2px;
+    --micrio-marker-size: 18px;
+    --micrio-marker-highlight: var(--foreground);
+    --micrio-font-family: inherit;
+    background: transparent;
+}
+micr-io .micrio-marker-popup,
+micr-io div.micrio-tour,
+micr-io menu.micrio-toolbar,
+micr-io aside.micrio-controls {
+    display: none !important;
+}
+
+/* Indeterminate loading bar (the 360° viewer reports no progress). */
+@keyframes fm-slide {
+    from { left: -33%; }
+    to { left: 100%; }
+}
+
+/* ---------- ModeAtlas: placeholder swatch (a fine twill weave) ---------- */
+
+.fm-weave {
+    background-color: #F1F1F3;
+    background-image:
+        repeating-linear-gradient(135deg, rgb(0 0 0 / 0.035) 0 2px, transparent 2px 6px),
+        repeating-linear-gradient(90deg, rgb(0 0 0 / 0.02) 0 1px, transparent 1px 3px);
+}
