@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, MotionConfig } from 'motion/react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MapRef } from 'react-map-gl/maplibre'
-import brandSymbol from '@/assets/brand/fashmap-symbol.png'
+import brandSymbol from '@/assets/brand/modeatlas-symbol.png'
 import { AdminPage } from '@/components/AdminPage'
 import { CompareView } from '@/components/CompareView'
 import { Filters } from '@/components/Filters'
@@ -80,7 +80,7 @@ function Explorer() {
   const openFull = (story: string | null = null, id = garmentId, alone = false) => {
     log('full_open', { garment: id, story })
     setFull({ story, alone })
-    history.pushState({ fashmapFull: true }, '')
+    history.pushState({ modeatlasFull: true }, '')
   }
   const closeFull = useCallback(() => history.back(), [])
   useEffect(() => {

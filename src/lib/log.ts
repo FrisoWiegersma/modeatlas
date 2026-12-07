@@ -11,7 +11,7 @@ export const participant = params.get('p')
 export const lockedView: 'map' | 'grid' | null = c === 'map' || c === 'grid' ? c : null
 export const isAdmin = params.has('admin')
 
-const PREFIX = 'fashmap-log-'
+const PREFIX = 'modeatlas-log-'
 const key = participant ? `${PREFIX}${participant}-${lockedView ?? 'free'}` : null
 
 export type LogEvent = { t: number; event: string } & Record<string, unknown>
