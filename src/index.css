@@ -83,6 +83,11 @@
 .maplibregl-marker:focus-within {
     z-index: 2;
 }
+/* On the globe, MapLibre only fades a marker on the far side to 20%: it showed through the Earth as a ghost (Indonesia
+   over the Atlantic) and still opened its card on hover. Hide it fully, so it can't be seen, hovered or tabbed to. */
+.maplibregl-marker-covered {
+    visibility: hidden;
+}
 
 /* The place list: a floating card that rises out of its dot. */
 .fm-popup {
