@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
 import { Slider } from '@/components/ui/slider'
 import { histogram, inPeriod as overlaps, MAX_YEAR, MIN_YEAR, shiftWindow, snapToEnd, yearPct, yearRange, type Garment, type Period } from '@/lib/data'
+import { KINDS, kindOf, useFocus } from '@/lib/kinds'
 import { log } from '@/lib/log'
 import { cn } from '@/lib/utils'
 
@@ -30,6 +31,7 @@ export function Timeline({ period, onChange, garments, total, panelOpen, garment
   const shown = garments.filter((g) => overlaps(g, period)).length
   const bins = useMemo(() => histogram(garments), [garments])
   const peak = Math.max(1, ...bins.map((b) => b.count))
+  const focus = useFocus()
 
   // Play through time: the window glides forward by the clock, one year at a time, so the thumbs and dots move
   // continuously instead of jumping. `play` is the window it started from.
@@ -204,23 +206,32 @@ export function Timeline({ period, onChange, garments, total, panelOpen, garment
                     </div>
                   )}
 
-                  {/* Garments per 25 years, so empty stretches show before you drag into them. Bars in the period are cobalt, the rest pale grey. */}
+                  {/* Garments per 25 years, so empty stretches show before you drag into them. Each bar is stacked by kind of dress,
+                      in the legend's order and colours; bars outside the period fade to grey, and a highlighted kind stays bright. */}
                   <div className="relative mx-[9px] h-9" aria-hidden>
                     {bins.map((b) => {
                       const live = b.to >= from && b.from <= to
+                      const inBin = garments.filter((g) => overlaps(g, [b.from, b.to]))
                       return (
                         <span
                           key={b.from}
                           className="absolute bottom-0 px-px"
                           style={{ left: `${yearPct(b.from)}%`, width: `${yearPct(Math.min(b.to + 1, MAX_YEAR)) - yearPct(b.from)}%`, height: '100%' }}
                         >
-                          <span
-                            className={cn(
-                              'absolute inset-x-px bottom-0 rounded-t-[3px] transition-[height,background-color] duration-300 ease-out',
-                              live ? 'bg-primary/85' : 'bg-zinc-300/70',
-                            )}
-                            style={{ height: b.count ? `${Math.max(8, (b.count / peak) * 100)}%` : '2px' }}
-                          />
+                          {b.count ? (
+                            // A 1px gap between the slices keeps neighbouring colours apart.
+                            <span
+                              className={cn('absolute inset-x-px bottom-0 flex flex-col-reverse gap-px overflow-hidden rounded-t-[3px] transition-[height,opacity,filter] duration-300 ease-out', !live && 'opacity-30 grayscale')}
+                              style={{ height: `${Math.max(8, (b.count / peak) * 100)}%` }}
+                            >
+                              {KINDS.map((k) => {
+                                const n = inBin.filter((g) => kindOf(g) === k).length
+                                return n ? <span key={k.id} className="transition-opacity duration-300" style={{ flexGrow: n, background: k.colour, opacity: focus && focus !== k.id ? 0.18 : 1 }} /> : null
+                              })}
+                            </span>
+                          ) : (
+                            <span className="absolute inset-x-px bottom-0 h-0.5 rounded-t-[3px] bg-zinc-300/70" />
+                          )}
                         </span>
                       )
                     })}
