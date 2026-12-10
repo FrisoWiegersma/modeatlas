@@ -67,10 +67,12 @@ function atlas(m: maplibregl.Map) {
   line('coast-ripple-2', 7, 0.18, 0.6)
   line('coast-ripple-1', 3.5, 0.35, 0.6)
   line('coast', 0, 0.9, 0.9)
-  // Zoomed out the world is a globe in a warm glow; MapLibre flattens it to a map as you zoom in.
-  m.setProjection({ type: 'globe' })
-  m.setSky({ 'sky-color': ATLAS.glow, 'horizon-color': ATLAS.glow, 'fog-color': ATLAS.glow, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 4, 0.8, 7, 0] })
 }
+
+// Zoomed out the world is a globe in a warm glow; MapLibre flattens it to a map as you zoom in. Given as <Map> props,
+// not set in onLoad: load fires after the first frame, so the world showed flat for a moment before turning round.
+const GLOBE = { type: 'globe' } as const
+const SKY: maplibregl.SkySpecification = { 'sky-color': ATLAS.glow, 'horizon-color': ATLAS.glow, 'fog-color': ATLAS.glow, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 4, 0.8, 7, 0] }
 
 type Bounds = [number, number, number, number]
 const boundsOf = (ps: { lng: number; lat: number }[]): Bounds => {
@@ -117,6 +119,8 @@ export default function MapView({ places, period, selectedPlace, onSelectPlace, 
         ref={mapRef}
         mapLib={maplibregl}
         mapStyle={STYLE_URL}
+        projection={GLOBE}
+        sky={SKY}
         // The globe starts turned towards Europe, as large as the screen's height allows.
         initialViewState={{ longitude: 18, latitude: 32, zoom: Math.max(1.3, Math.log2(window.innerHeight / 420)) }}
         style={{ position: 'absolute', inset: 0 }}
