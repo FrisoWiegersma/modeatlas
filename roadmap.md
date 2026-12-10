@@ -48,11 +48,9 @@ Install feature dependencies when the feature is built, not before.
   "lat": 52.495,
   "lng": 5.071,
   "description": "…",
-  "objectNumber": "020986",
   "maker": "Anonymous",
   "materials": ["lace", "cotton"],
   "techniques": ["starching", "pleating"],
-  "rights": "In copyright",
   "image": "https://iiif.micr.io/<micrio>/full/1200,/0/default.jpg",
   "thumbnail": "https://iiif.micr.io/<micrio>/full/480,/0/default.jpg",
   "model": null,
@@ -65,7 +63,7 @@ Install feature dependencies when the feature is built, not before.
 - `micrio` is the Micrio id of the 360° photo spin. The spin, its points ("stories") and the photos load live from Micrio. English story translations live in `src/data/stories-en.json`, keyed by Micrio and marker id, and load only when a garment is opened. Stories without translations fall back to Dutch.
 - `model` is a path to our own `.glb` scan in `public/models/` (see the README there), or `null`. A garment shows its spin when it has one, otherwise its model, otherwise its photo.
 - `type` is one of: dress, outfit, coat, top, skirt, headwear, footwear, jewellery, accessory, armour.
-- `objectNumber`, `maker` and `rights` are `null` when unknown. Unknown makers are "Anonymous" (Modemuze "Anoniem") or "Unknown" ("onbekend").
+- `maker` is `null` when unknown. Unknown makers are "Anonymous" (Modemuze "Anoniem") or "Unknown" ("onbekend").
 - Places are not stored separately. The app groups garments by `place` at runtime. The importer gives every record of a place the same coordinates.
 
 ### Data import (`node scripts/modemuze.ts <raw.json>`)

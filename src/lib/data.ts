@@ -13,11 +13,9 @@ export type Garment = {
   lat: number
   lng: number
   description: string
-  objectNumber: string | null
   maker: string | null
   materials: string[]
   techniques: string[]
-  rights: string | null
   image: string | null
   thumbnail: string | null
   model: string | null
@@ -198,11 +196,9 @@ export function garmentFields(g: Garment): [label: string, value: string | null]
     ['Date', g.dateLabel === yearRange(g) ? g.dateLabel : `${g.dateLabel} (${yearRange(g)})`],
     ['Place', g.place === countryName(g.country) ? g.place : `${g.place}, ${countryName(g.country)}`],
     ['Museum', g.museum],
-    ['Object number', g.objectNumber],
     ['Type', g.type[0].toUpperCase() + g.type.slice(1)],
     ['Maker', g.maker],
     ['Material', list(g.materials)],
     ['Technique', list(g.techniques)],
-    ['Rights', g.rights],
   ]
 }
