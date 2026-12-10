@@ -1,6 +1,5 @@
 import { motion, useReducedMotion } from 'motion/react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { DateSpan } from '@/components/DateSpan'
 import { GarmentImage } from '@/components/GarmentImage'
 import CarouselCards, { type CarouselHandle } from '@/components/kokonutui/carousel-cards'
 import { byCentury, byDate, yearRange, type Garment } from '@/lib/data'
@@ -114,7 +113,6 @@ export function TimelineView({ garments, selectedId, onSelect, panelOpen, onClea
                 <div className="flex h-14 flex-col items-center justify-end gap-1">
                   <div className="flex items-center gap-2.5">
                     <h2 className="font-heading text-[28px] leading-none text-foreground tabular-nums sm:text-[34px]">{yearRange(date.garments[0])}</h2>
-                    <DateSpan garment={date.garments[0]} />
                   </div>
                   <p className="h-4 text-xs text-muted-foreground">{date.garments.length > 1 ? `${date.garments.length} garments, same museum date` : '\u00a0'}</p>
                 </div>

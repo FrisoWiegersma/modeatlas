@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { GarmentImage } from '@/components/GarmentImage'
 import { Live } from '@/components/Media'
 import { Details, FlagRule, SourceLink } from '@/components/ObjectPanel'
+import { gloss } from '@/components/Glossary'
+import { Related } from '@/components/Related'
 import { RichText } from '@/components/RichText'
 import { ContinuousTabs } from '@/components/watermelon/continuous-tabs'
 import { assetUrl, has3d, type Garment } from '@/lib/data'
@@ -13,14 +15,14 @@ import { cn } from '@/lib/utils'
 
 const EASE = [0.2, 0.8, 0.2, 1] as const
 
-type Props = { garment: Garment; show3d: boolean; initialStory?: string | null; onClose: () => void; onShowPlace?: (g: Garment) => void }
+type Props = { garment: Garment; show3d: boolean; initialStory?: string | null; onClose: () => void; onShowPlace?: (g: Garment) => void; onRelated?: (id: string) => void }
 
 /**
  * Full-screen product page of one garment: its 360° spin or 3D model next to the photos, and every detail beside them.
  * Points on the spin open stories, and a story opened from the list turns the spin to its point.
  * In the grid condition there is no 3D, so it shows the photos large with the text.
  */
-export function CompareView({ garment, show3d, initialStory = null, onClose, onShowPlace }: Props) {
+export function CompareView({ garment, show3d, initialStory = null, onClose, onShowPlace, onRelated }: Props) {
   const headingRef = useRef<HTMLHeadingElement>(null)
   const live = show3d && has3d(garment)
   const stories = useStories(live ? garment.micrio : null)
@@ -183,8 +185,9 @@ export function CompareView({ garment, show3d, initialStory = null, onClose, onS
               {shownTab === 'object' ? (
                 <motion.div key="object" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
                   <Details garment={garment} onShowPlace={onShowPlace} />
-                  <p className="mt-6 border-t border-border pt-5 text-[15px] leading-relaxed text-foreground/85">{garment.description}</p>
+                  <p className="mt-6 border-t border-border pt-5 text-[15px] leading-relaxed text-foreground/85">{gloss(garment.description)}</p>
                   <SourceLink garment={garment} className="mt-6" />
+                  {onRelated && <Related garment={garment} onSelect={onRelated} className="mt-8 border-t border-border pt-6 [--bleed:1.25rem] lg:[--bleed:1.75rem]" />}
                 </motion.div>
               ) : (
                 <motion.div key="stories" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>

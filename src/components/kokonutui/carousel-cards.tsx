@@ -69,7 +69,7 @@ const releaseVelocity = (samples: RailState["samples"], now: number) => {
   return -(last.x - first.x) / dt;
 };
 
-function useMomentumRail(
+export function useMomentumRail(
   scrollerRef: RefObject<HTMLElement | null>,
   trackRef: RefObject<HTMLUListElement | null>,
   onIndex: (index: number) => void

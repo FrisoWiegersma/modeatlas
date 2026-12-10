@@ -1,5 +1,5 @@
 import NumberFlow from '@number-flow/react'
-import { Pause, Play } from 'lucide-react'
+import { ChevronDown, ChevronUp, Pause, Play } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
 import { Slider } from '@/components/ui/slider'
@@ -12,6 +12,8 @@ const YEAR = { useGrouping: false } as const
 const STEP = 5 // slider step in years
 const PLAY_SPEED = 25 // years per second: 1500 to now in about 19 s
 const PLAY_WIDTH = 50 // years, when the whole range is selected
+const MORPH = { type: 'spring', stiffness: 380, damping: 34 } as const
+const FADE = { initial: { opacity: 0, filter: 'blur(4px)' }, animate: { opacity: 1, filter: 'blur(0px)' }, exit: { opacity: 0, filter: 'blur(4px)' }, transition: { duration: 0.2 } }
 
 type Props = {
   period: Period
@@ -61,142 +63,198 @@ export function Timeline({ period, onChange, garments, total, panelOpen, garment
     log('period_play', { playing: true, from: start[0], to: start[1] })
   }
 
+  // Minimised, the card morphs into a pill with the play button, the years and the count; playing goes on either way.
+  const [mini, setMini] = useState(false)
+  const toggleMini = (next: boolean) => {
+    setMini(next)
+    log('timeline_minimise', { minimised: next })
+  }
+
   const band = garment && { left: yearPct(garment.start), right: yearPct(Math.min(garment.end + 1, MAX_YEAR)) }
 
+  const playButton = (
+    <button
+      type="button"
+      onClick={togglePlay}
+      aria-label={play ? 'Pause' : 'Play through time'}
+      title={play ? 'Pause' : 'Play through time'}
+      className="grid size-9 place-items-center rounded-full bg-primary text-white shadow-[0_1px_2px_rgb(0_0_0/0.1),0_6px_16px_-6px_rgb(45_91_255/0.7)] ring-1 ring-black/5 transition-[scale,box-shadow] duration-200 ease-out hover:scale-[1.06] hover:shadow-[0_1px_2px_rgb(0_0_0/0.1),0_8px_20px_-6px_rgb(45_91_255/0.8)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+    >
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={play ? 'pause' : 'play'}
+          initial={{ scale: 0.4, opacity: 0, filter: 'blur(3px)' }}
+          animate={{ scale: 1, opacity: 1, filter: 'blur(0px)' }}
+          exit={{ scale: 0.4, opacity: 0, filter: 'blur(3px)' }}
+          transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+          className="grid place-items-center"
+        >
+          {play ? <Pause className="size-3.5 fill-current" strokeWidth={0} /> : <Play className="size-3.5 translate-x-px fill-current" strokeWidth={0} />}
+        </motion.span>
+      </AnimatePresence>
+    </button>
+  )
+
   return (
-    <section
+    <motion.section
+      layout
+      transition={MORPH}
       aria-label="Period"
+      // The radius lives in style, so motion keeps the corners round while the card scales into a pill and back.
+      style={{ borderRadius: mini ? 24 : 22 }}
       className={cn(
-        'absolute bottom-4 left-4 z-[1000] rounded-[22px] bg-white/88 px-5 pt-4 pb-3 shadow-float ring-1 ring-black/5 backdrop-blur-md transition-[width] duration-300 ease-out sm:px-6',
-        panelOpen ? 'w-[min(720px,calc(100%-2rem))] md:w-[min(720px,calc(100%-2rem-var(--panel-space)))]' : 'w-[min(720px,calc(100%-2rem))]',
+        'absolute bottom-4 left-4 z-[1000] overflow-hidden bg-white/88 shadow-float ring-1 ring-black/5 backdrop-blur-md',
+        mini
+          ? 'p-1.5'
+          : panelOpen
+            ? 'w-[min(720px,calc(100%-2rem))] px-5 pt-4 pb-3 sm:px-6 md:w-[min(720px,calc(100%-2rem-var(--panel-space)))]'
+            : 'w-[min(720px,calc(100%-2rem))] px-5 pt-4 pb-3 sm:px-6',
       )}
     >
-      <div className="flex items-end justify-between gap-6">
-        <p className="font-heading text-[28px] leading-none tracking-[-0.01em] whitespace-nowrap text-foreground tabular-nums sm:text-[34px]">
-          {/* No roll while playing: a new year every 40 ms would keep the digits mid-spin. */}
-          <NumberFlow value={from} format={YEAR} animated={!play} />
-          <span className="px-1.5 text-foreground/35">–</span>
-          <NumberFlow value={to} format={YEAR} animated={!play} />
-        </p>
-        <p className="flex items-center gap-2 pb-0.5 text-right text-[13px] text-muted-foreground sm:gap-3 sm:text-sm" aria-live={play ? 'off' : 'polite'}>
-          {shown === 0 ? (
-            <span>{garments.length ? 'No garments from this period. Widen the range.' : 'No garments match the filters.'}</span>
-          ) : (
-            <span>
-              <NumberFlow value={shown} animated={!play} className="font-medium text-foreground tabular-nums" />
-              <span className="max-sm:hidden"> of {total}</span> garments
-            </span>
-          )}
-          {changed && (
+      <AnimatePresence mode="popLayout" initial={false}>
+        {mini ? (
+          <motion.div key="mini" layout="position" {...FADE} className="flex items-center gap-1">
+            {playButton}
             <button
               type="button"
-              onClick={() => {
-                stop()
-                onChange([MIN_YEAR, MAX_YEAR])
-              }}
-              className="rounded-full px-2.5 py-1 text-[13px] font-medium text-primary transition-[background-color,scale] hover:bg-primary/8 active:scale-95 focus-visible:outline-2 focus-visible:outline-primary"
+              onClick={() => toggleMini(false)}
+              aria-expanded={false}
+              aria-label={`Show timeline, ${from} to ${to}, ${shown} garments`}
+              className="group flex h-9 items-center gap-3 rounded-full pr-2.5 pl-2.5 whitespace-nowrap transition-[background-color,scale] hover:bg-black/[0.04] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-primary"
             >
-              Reset
+              <span className="font-heading text-[19px] leading-none text-foreground tabular-nums">
+                <NumberFlow value={from} format={YEAR} animated={!play} />
+                <span className="px-1 text-foreground/35">–</span>
+                <NumberFlow value={to} format={YEAR} animated={!play} />
+              </span>
+              <span className="text-[13px] text-muted-foreground max-sm:hidden">
+                <NumberFlow value={shown} animated={!play} className="font-medium text-foreground tabular-nums" /> garments
+              </span>
+              <ChevronUp className="size-4 text-muted-foreground transition-transform group-hover:-translate-y-0.5" aria-hidden />
             </button>
-          )}
-        </p>
-      </div>
-
-      <div className="mt-4 flex gap-3 sm:gap-4">
-        {/* Play sits on the slider's line, like a media player's scrubber: bars (36) + gap (6) + half the slider (10) - half the button (18). */}
-        <div className="shrink-0 pt-[34px]">
-          <button
-            type="button"
-            onClick={togglePlay}
-            aria-label={play ? 'Pause' : 'Play through time'}
-            title={play ? 'Pause' : 'Play through time'}
-            className="grid size-9 place-items-center rounded-full bg-primary text-white shadow-[0_1px_2px_rgb(0_0_0/0.1),0_6px_16px_-6px_rgb(45_91_255/0.7)] ring-1 ring-black/5 transition-[scale,box-shadow] duration-200 ease-out hover:scale-[1.06] hover:shadow-[0_1px_2px_rgb(0_0_0/0.1),0_8px_20px_-6px_rgb(45_91_255/0.8)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            <AnimatePresence mode="popLayout" initial={false}>
-              <motion.span
-                key={play ? 'pause' : 'play'}
-                initial={{ scale: 0.4, opacity: 0, filter: 'blur(3px)' }}
-                animate={{ scale: 1, opacity: 1, filter: 'blur(0px)' }}
-                exit={{ scale: 0.4, opacity: 0, filter: 'blur(3px)' }}
-                transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
-                className="grid place-items-center"
-              >
-                {play ? <Pause className="size-3.5 fill-current" strokeWidth={0} /> : <Play className="size-3.5 translate-x-px fill-current" strokeWidth={0} />}
-              </motion.span>
-            </AnimatePresence>
-          </button>
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="relative">
-            {/* The open garment's years, behind the bars and the slider, so you see where it sits in the period. */}
-            {band && (
-              <div className="pointer-events-none absolute inset-x-[9px] -top-1.5 bottom-0">
-                <span
-                  className="absolute inset-y-0 rounded-[4px] bg-primary/12 ring-1 ring-primary/40"
-                  style={{ left: `${band.left}%`, width: `max(3px, ${band.right - band.left}%)` }}
-                />
-                <span
-                  className={cn(
-                    'absolute -top-2.5 z-10 rounded-full bg-white px-2 py-0.5 font-heading text-[12px] leading-tight whitespace-nowrap text-primary tabular-nums shadow-sm ring-1 ring-primary/30',
-                    band.left < 8 ? '' : band.right > 92 ? '-translate-x-full' : '-translate-x-1/2',
-                  )}
-                  style={{ left: `${band.left < 8 ? band.left : band.right > 92 ? band.right : (band.left + band.right) / 2}%` }}
-                >
-                  <span className="sr-only">Open garment, </span>
-                  {yearRange(garment)}
-                </span>
-              </div>
-            )}
-
-            {/* Garments per 25 years, so empty stretches show before you drag into them. Bars in the period are cobalt, the rest pale grey. */}
-            <div className="relative mx-[9px] h-9" aria-hidden>
-              {bins.map((b) => {
-                const live = b.to >= from && b.from <= to
-                return (
-                  <span
-                    key={b.from}
-                    className="absolute bottom-0 px-px"
-                    style={{ left: `${yearPct(b.from)}%`, width: `${yearPct(Math.min(b.to + 1, MAX_YEAR)) - yearPct(b.from)}%`, height: '100%' }}
-                  >
-                    <span
-                      className={cn(
-                        'absolute inset-x-px bottom-0 rounded-t-[3px] transition-[height,background-color] duration-300 ease-out',
-                        live ? 'bg-primary/85' : 'bg-zinc-300/70',
-                      )}
-                      style={{ height: b.count ? `${Math.max(8, (b.count / peak) * 100)}%` : '2px' }}
-                    />
+          </motion.div>
+        ) : (
+          <motion.div key="full" layout="position" {...FADE}>
+            <div className="flex items-end justify-between gap-6">
+              <p className="font-heading text-[28px] leading-none tracking-[-0.01em] whitespace-nowrap text-foreground tabular-nums sm:text-[34px]">
+                {/* No roll while playing: a new year every 40 ms would keep the digits mid-spin. */}
+                <NumberFlow value={from} format={YEAR} animated={!play} />
+                <span className="px-1.5 text-foreground/35">–</span>
+                <NumberFlow value={to} format={YEAR} animated={!play} />
+              </p>
+              <p className="flex items-center gap-2 pb-0.5 text-right text-[13px] text-muted-foreground sm:gap-3 sm:text-sm" aria-live={play ? 'off' : 'polite'}>
+                {shown === 0 ? (
+                  <span>{garments.length ? 'No garments from this period. Widen the range.' : 'No garments match the filters.'}</span>
+                ) : (
+                  <span>
+                    <NumberFlow value={shown} animated={!play} className="font-medium text-foreground tabular-nums" />
+                    <span className="max-sm:hidden"> of {total}</span> garments
                   </span>
-                )
-              })}
+                )}
+                {changed && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stop()
+                      onChange([MIN_YEAR, MAX_YEAR])
+                    }}
+                    className="rounded-full px-2.5 py-1 text-[13px] font-medium text-primary transition-[background-color,scale] hover:bg-primary/8 active:scale-95 focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    Reset
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => toggleMini(true)}
+                  aria-expanded
+                  aria-label="Minimise timeline"
+                  title="Minimise timeline"
+                  className="-mr-1.5 grid size-8 place-items-center rounded-full text-muted-foreground transition-[background-color,color,scale] hover:bg-black/[0.05] hover:text-foreground active:scale-90 focus-visible:outline-2 focus-visible:outline-primary"
+                >
+                  <ChevronDown className="size-4" />
+                </button>
+              </p>
             </div>
 
-            <Slider
-              className="mt-1.5"
-              min={MIN_YEAR}
-              max={MAX_YEAR}
-              step={STEP}
-              minStepsBetweenThumbs={1}
-              value={period}
-              onValueChange={(v) => {
-                stop()
-                onChange([v[0], snapToEnd(v[1], STEP)])
-              }}
-              thumbLabels={['From year', 'To year']}
-            />
-          </div>
+            <div className="mt-4 flex gap-3 sm:gap-4">
+              {/* Play sits on the slider's line, like a media player's scrubber: bars (36) + gap (6) + half the slider (10) - half the button (18). */}
+              <div className="shrink-0 pt-[34px]">
+                {playButton}
+              </div>
 
-          {/* mx matches half the thumb width, so the ticks line up with the thumb centres */}
-          <div className="relative mx-[9px] mt-2 h-5" aria-hidden>
-            {CENTURIES.map((y) => (
-              <span key={y} className="absolute top-0 -translate-x-1/2 text-[11px] text-muted-foreground tabular-nums" style={{ left: `${yearPct(y)}%` }}>
-                <span className="mx-auto mb-0.5 block h-1 w-px bg-foreground/20" />
-                {y}
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
-    </section>
+              <div className="min-w-0 flex-1">
+                <div className="relative">
+                  {/* The open garment's years, behind the bars and the slider, so you see where it sits in the period. */}
+                  {band && (
+                    <div className="pointer-events-none absolute inset-x-[9px] -top-1.5 bottom-0">
+                      <span
+                        className="absolute inset-y-0 rounded-[4px] bg-primary/12 ring-1 ring-primary/40"
+                        style={{ left: `${band.left}%`, width: `max(3px, ${band.right - band.left}%)` }}
+                      />
+                      <span
+                        className={cn(
+                          'absolute -top-2.5 z-10 rounded-full bg-white px-2 py-0.5 font-heading text-[12px] leading-tight whitespace-nowrap text-primary tabular-nums shadow-sm ring-1 ring-primary/30',
+                          band.left < 8 ? '' : band.right > 92 ? '-translate-x-full' : '-translate-x-1/2',
+                        )}
+                        style={{ left: `${band.left < 8 ? band.left : band.right > 92 ? band.right : (band.left + band.right) / 2}%` }}
+                      >
+                        <span className="sr-only">Open garment, </span>
+                        {yearRange(garment)}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Garments per 25 years, so empty stretches show before you drag into them. Bars in the period are cobalt, the rest pale grey. */}
+                  <div className="relative mx-[9px] h-9" aria-hidden>
+                    {bins.map((b) => {
+                      const live = b.to >= from && b.from <= to
+                      return (
+                        <span
+                          key={b.from}
+                          className="absolute bottom-0 px-px"
+                          style={{ left: `${yearPct(b.from)}%`, width: `${yearPct(Math.min(b.to + 1, MAX_YEAR)) - yearPct(b.from)}%`, height: '100%' }}
+                        >
+                          <span
+                            className={cn(
+                              'absolute inset-x-px bottom-0 rounded-t-[3px] transition-[height,background-color] duration-300 ease-out',
+                              live ? 'bg-primary/85' : 'bg-zinc-300/70',
+                            )}
+                            style={{ height: b.count ? `${Math.max(8, (b.count / peak) * 100)}%` : '2px' }}
+                          />
+                        </span>
+                      )
+                    })}
+                  </div>
+
+                  <Slider
+                    className="mt-1.5"
+                    min={MIN_YEAR}
+                    max={MAX_YEAR}
+                    step={STEP}
+                    minStepsBetweenThumbs={1}
+                    value={period}
+                    onValueChange={(v) => {
+                      stop()
+                      onChange([v[0], snapToEnd(v[1], STEP)])
+                    }}
+                    thumbLabels={['From year', 'To year']}
+                  />
+                </div>
+
+                {/* mx matches half the thumb width, so the ticks line up with the thumb centres */}
+                <div className="relative mx-[9px] mt-2 h-5" aria-hidden>
+                  {CENTURIES.map((y) => (
+                    <span key={y} className="absolute top-0 -translate-x-1/2 text-[11px] text-muted-foreground tabular-nums" style={{ left: `${yearPct(y)}%` }}>
+                      <span className="mx-auto mb-0.5 block h-1 w-px bg-foreground/20" />
+                      {y}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.section>
   )
 }

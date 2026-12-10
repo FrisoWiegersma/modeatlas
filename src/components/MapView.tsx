@@ -4,9 +4,8 @@ import maplibreWorker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import NumberFlow from '@number-flow/react'
 import { Info, Maximize, Minus, Plus, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import Map, { AttributionControl, Marker, Popup, useMap, type MapRef } from 'react-map-gl/maplibre'
-import { DateSpan } from '@/components/DateSpan'
 import { GarmentImage } from '@/components/GarmentImage'
 import { clusterByPixels, countryName, dotRadius, flag, inPeriod, mercator, type Garment, type Period, type Place } from '@/lib/data'
 import garments from '@/data/garments.json'
@@ -88,12 +87,19 @@ type Props = {
 
 export default function MapView({ places, period, selectedPlace, onSelectPlace, onClosePlace, selectedGarment, onSelectGarment, mapRef }: Props) {
   const [style, setStyle] = useState<StyleSpecification>()
+  // Without this a blocked or failed style request left a silent grey map. Now it says why, and can try again.
+  const [mapError, setMapError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    // ponytail: no fallback if the style can't load; the map stays grey. Add an OSM raster style as fallback if that bites.
+    setMapError(null)
     fetch(STYLE_URL)
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`map style answered ${r.status}`))))
       .then((s: StyleJson) => setStyle(recolour(s)))
-  }, [])
+      .catch((e: Error) => {
+        console.error('[ModeAtlas] map style failed to load', e)
+        setMapError("The map couldn't reach its map service. Check the connection, or whether a blocker stops openfreemap.org.")
+      })
+  }, [attempt])
 
   const place = places.find((p) => p.name === selectedPlace)
 
@@ -112,6 +118,11 @@ export default function MapView({ places, period, selectedPlace, onSelectPlace, 
           pitchWithRotate={false}
           touchPitch={false}
           attributionControl={false}
+          onError={(e) => {
+            console.error('[ModeAtlas] map error', e.error)
+            // WebGL problems stop the map for good; tile hiccups don't, so only those get the card.
+            if (/webgl/i.test(e.error?.message ?? '')) setMapError('Your browser has 3D graphics (WebGL) switched off, and the map needs it. Turning on hardware acceleration in the browser settings usually fixes this.')
+          }}
           onLoad={(e) => {
             e.target.touchZoomRotate.disableRotation()
             e.target.keyboard.disableRotation()
@@ -119,7 +130,7 @@ export default function MapView({ places, period, selectedPlace, onSelectPlace, 
           onClick={onClosePlace}
         >
           <AttributionControl position="bottom-right" compact={false} customAttribution='Garments: <a href="https://www.modemuze.nl" target="_blank" rel="noreferrer">Modemuze</a>' />
-          <Dots places={places} selectedPlace={selectedPlace} onSelectPlace={onSelectPlace} />
+          <Dots places={places} selectedPlace={selectedPlace} onSelectPlace={onSelectPlace} selectedGarment={selectedGarment} onSelectGarment={onSelectGarment} onClosePlace={onClosePlace} />
           <KeepInView garment={selectedGarment} />
           {place && (
             <Popup
@@ -141,13 +152,27 @@ export default function MapView({ places, period, selectedPlace, onSelectPlace, 
           )}
         </Map>
       )}
+      {mapError && (
+        <div role="alert" className="absolute top-1/3 left-1/2 z-[1000] w-[min(360px,calc(100%-2rem))] -translate-x-1/2 rounded-[18px] bg-white/90 px-6 py-5 text-center shadow-float ring-1 ring-black/5 backdrop-blur-md">
+          <p className="font-heading text-xl text-foreground">The map didn't load</p>
+          <p className="mt-1.5 text-sm text-pretty text-muted-foreground">{mapError}</p>
+          <p className="mt-2 text-sm text-muted-foreground">Grid and Timeline still work.</p>
+          <button
+            type="button"
+            onClick={() => setAttempt((n) => n + 1)}
+            className="mt-4 rounded-full bg-foreground px-4 py-2 text-sm font-medium text-white transition-[scale,background-color] hover:bg-zinc-800 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            Try again
+          </button>
+        </div>
+      )}
       <ZoomControls mapRef={mapRef} bounds={ALL_BOUNDS} />
     </div>
   )
 }
 
 /** Dots, grouped when they would overlap. Groups are recomputed per half zoom level, so they split while you zoom. */
-function Dots({ places, selectedPlace, onSelectPlace }: Pick<Props, 'places' | 'selectedPlace' | 'onSelectPlace'>) {
+function Dots({ places, selectedPlace, onSelectPlace, selectedGarment, onSelectGarment, onClosePlace }: Pick<Props, 'places' | 'selectedPlace' | 'onSelectPlace' | 'selectedGarment' | 'onSelectGarment' | 'onClosePlace'>) {
   const { current: map } = useMap()
   const [zoomStep, setZoomStep] = useState(() => Math.floor((map?.getZoom() ?? 2) * 2) / 2)
 
@@ -184,8 +209,14 @@ function Dots({ places, selectedPlace, onSelectPlace }: Pick<Props, 'places' | '
         members={members}
         intro={prev.first ? 0.2 + Math.min(i, 14) * 0.045 : null}
         splitFrom={from && (from[0] !== anchor.lng || from[1] !== anchor.lat) ? from : undefined}
-        selected={members.some((p) => p.name === selectedPlace)}
+        selected={members.some((p) => p.name === selectedPlace || p.garments.some((g) => g.id === selectedGarment?.id))}
+        onPeek={() => onSelectPlace(anchor.name)}
         onActivate={() => {
+          // A place with one garment has no list to choose from, so its dot opens the garment straight away.
+          if (members.length === 1 && anchor.garments.length === 1) {
+            onClosePlace()
+            return onSelectGarment(anchor.garments[0].id)
+          }
           if (members.length === 1) return onSelectPlace(anchor.name)
           map?.fitBounds(boundsOf(members), { padding: groupPadding(), maxZoom: 11, duration: 1100, easing: ease, essential: true })
         }}
@@ -196,9 +227,9 @@ function Dots({ places, selectedPlace, onSelectPlace }: Pick<Props, 'places' | '
 
 const anchorsOf = (groups: Place[][]) => new globalThis.Map(groups.flatMap((g) => g.map((p) => [p.name, [g[0].lng, g[0].lat] as [number, number]] as const)))
 
-type DotProps = { members: Place[]; intro: number | null; splitFrom?: [number, number]; selected: boolean; onActivate: () => void }
+type DotProps = { members: Place[]; intro: number | null; splitFrom?: [number, number]; selected: boolean; onActivate: () => void; onPeek: () => void }
 
-function Dot({ members, intro, splitFrom, selected, onActivate }: DotProps) {
+function Dot({ members, intro, splitFrom, selected, onActivate, onPeek }: DotProps) {
   const { current: map } = useMap()
   const anchor = members[0]
   const total = members.reduce((n, p) => n + p.garments.length, 0)
@@ -213,7 +244,21 @@ function Dot({ members, intro, splitFrom, selected, onActivate }: DotProps) {
   const countText = live === total ? `${total} ${total === 1 ? 'garment' : 'garments'}` : `${live} of ${total} garments in this period`
   // Near the top edge the tooltip opens below the dot, so the header doesn't cover it.
   const [below, setBelow] = useState(false)
-  const measure = (e: { currentTarget: Element }) => setBelow(e.currentTarget.getBoundingClientRect().top < HEADER_SPACE + 90)
+  // A place with one garment shows that garment in the tooltip. Its photo loads on the first hover, not for every dot at once.
+  const only = !isGroup && anchor.garments.length === 1 ? anchor.garments[0] : null
+  const [peeked, setPeeked] = useState(false)
+  const measure = (e: { currentTarget: Element }) => {
+    setBelow(e.currentTarget.getBoundingClientRect().top < HEADER_SPACE + (only ? 110 : 90))
+    setPeeked(true)
+  }
+  // With a mouse, resting on a place with several garments opens its card, as a tap does on a phone. The short wait
+  // keeps a mouse crossing the map from opening every card it passes.
+  const peekTimer = useRef(0)
+  const peek = (e: ReactPointerEvent<Element>) => {
+    measure(e)
+    if (e.pointerType === 'mouse' && !isGroup && !only) peekTimer.current = window.setTimeout(onPeek, 180)
+  }
+  useEffect(() => () => clearTimeout(peekTimer.current), [])
 
   // Entrance: the first paint pops the dots in one by one; a dot split off a group springs out from the group's old spot.
   const [initial] = useState(() => {
@@ -242,9 +287,10 @@ function Dot({ members, intro, splitFrom, selected, onActivate }: DotProps) {
       >
         <motion.button
           type="button"
-          aria-label={`${names}, ${countText}${isGroup ? '. Zoom in to see each place.' : ''}`}
+          aria-label={`${only ? `${only.title}, ${only.dateLabel}, ` : ''}${names}, ${countText}${isGroup ? '. Zoom in to see each place.' : ''}`}
           aria-pressed={isGroup ? undefined : selected}
-          onPointerEnter={measure}
+          onPointerEnter={peek}
+          onPointerLeave={() => clearTimeout(peekTimer.current)}
           onFocus={measure}
           initial={{ width: size, height: size }}
           animate={{ width: size, height: size }}
@@ -269,25 +315,35 @@ function Dot({ members, intro, splitFrom, selected, onActivate }: DotProps) {
             </span>
           )}
         </motion.button>
+        {/* A single place gets no tooltip: a click opens its card (or its one garment), which says the same and more. */}
+        {(isGroup || only) && (
         <span
           role="tooltip"
           className={cn(
-            'pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-[10px] bg-foreground px-3 py-2 text-left whitespace-nowrap opacity-0 shadow-float transition-[opacity,translate] duration-150 ease-out peer-hover:translate-y-0 peer-hover:opacity-100 peer-focus-visible:translate-y-0 peer-focus-visible:opacity-100',
+            'pointer-events-none absolute left-1/2 -translate-x-1/2 text-left whitespace-nowrap opacity-0 shadow-float transition-[opacity,translate] duration-150 ease-out peer-hover:translate-y-0 peer-hover:opacity-100 peer-focus-visible:translate-y-0 peer-focus-visible:opacity-100',
+            only ? 'rounded-2xl bg-white p-2 pr-4 ring-1 ring-black/5' : 'rounded-[10px] bg-foreground px-3 py-2',
             below ? 'top-full mt-3 -translate-y-1' : 'bottom-full mb-3 translate-y-1',
           )}
         >
-          <span className="block font-heading text-[15px] leading-tight text-white">{names}</span>
-          <span className="block text-xs text-white/65">
-            {isGroup ? (
-              `${countText}. Click to zoom in.`
-            ) : (
-              <>
-                <span aria-hidden>{flag(anchor.country)} </span>
-                {countryName(anchor.country)}, {countText}
-              </>
-            )}
-          </span>
+          {only ? (
+            <span className="flex items-center gap-3">
+              <span className="h-14 w-11 shrink-0 overflow-hidden rounded-lg bg-muted ring-1 ring-black/5">{peeked && <GarmentImage garment={only} size="thumb" />}</span>
+              <span className="min-w-0">
+                <span className="block max-w-60 truncate text-sm font-medium text-foreground">{only.title}</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  <span aria-hidden>{flag(anchor.country)} </span>
+                  {names}, {only.dateLabel}
+                </span>
+              </span>
+            </span>
+          ) : (
+            <>
+              <span className="block font-heading text-[15px] leading-tight text-white">{names}</span>
+              <span className="block text-xs text-white/65">{countText}. Click to zoom in.</span>
+            </>
+          )}
         </span>
+        )}
       </motion.div>
     </Marker>
   )
@@ -470,7 +526,6 @@ function PlaceList({ place, period, selectedId, onSelect, onClose }: PlaceListPr
                       {g.dateLabel}
                       {!live && ', outside period'}
                     </span>
-                    <DateSpan garment={g} />
                   </span>
                 </span>
                 <span className={cn('mr-1 size-1.5 shrink-0 rounded-full bg-primary transition-[opacity,scale] duration-200', active ? 'scale-100 opacity-100' : 'scale-0 opacity-0')} aria-hidden />

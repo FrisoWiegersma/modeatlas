@@ -1,7 +1,9 @@
 import { ExternalLink, Maximize2, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useRef } from 'react'
+import { gloss } from '@/components/Glossary'
 import { Media } from '@/components/Media'
+import { Related } from '@/components/Related'
 import { flagColours, garmentFields, type Garment } from '@/lib/data'
 import { cn } from '@/lib/utils'
 
@@ -11,9 +13,10 @@ type Props = {
   onClose: () => void
   onShowPlace?: (g: Garment) => void
   onOpenFull: (story?: string | null) => void
+  onRelated?: (id: string) => void
 }
 
-export function ObjectPanel({ garment, show3d, onClose, onShowPlace, onOpenFull }: Props) {
+export function ObjectPanel({ garment, show3d, onClose, onShowPlace, onOpenFull, onRelated }: Props) {
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   // Move focus into the panel on open, and give it back to whatever opened it on close.
@@ -71,9 +74,11 @@ export function ObjectPanel({ garment, show3d, onClose, onShowPlace, onOpenFull 
 
         <Details garment={garment} onShowPlace={onShowPlace} className="mt-5" />
 
-        <p className="mt-6 max-w-prose border-t border-border pt-5 text-[15px] leading-relaxed text-foreground/85">{garment.description}</p>
+        <p className="mt-6 max-w-prose border-t border-border pt-5 text-[15px] leading-relaxed text-foreground/85">{gloss(garment.description)}</p>
 
         <SourceLink garment={garment} className="mt-6" />
+
+        {onRelated && <Related garment={garment} onSelect={onRelated} className="mt-8 border-t border-border pt-6 [--bleed:1.75rem]" />}
       </motion.div>
     </motion.aside>
   )
@@ -97,6 +102,8 @@ export function Details({ garment, onShowPlace, className }: { garment: Garment;
                 >
                   {value}
                 </button>
+              ) : label === 'Material' || label === 'Technique' || label === 'Type' || label === 'Maker' ? (
+                gloss(value!)
               ) : (
                 value
               )}
