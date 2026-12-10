@@ -1,14 +1,12 @@
 import * as maplibregl from 'maplibre-gl'
-import type { StyleSpecification } from 'maplibre-gl'
 import maplibreWorker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import NumberFlow from '@number-flow/react'
 import { Info, Maximize, Minus, Plus, X } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import Map, { AttributionControl, Marker, Popup, useMap, type MapRef } from 'react-map-gl/maplibre'
-import { DateSpan } from '@/components/DateSpan'
 import { GarmentImage } from '@/components/GarmentImage'
-import { clusterByPixels, countryName, dotRadius, flag, inPeriod, mercator, type Garment, type Period, type Place } from '@/lib/data'
+import { clusterByPixels, countryName, coverOf, dotRadius, flag, inPeriod, mercator, type Garment, type Period, type Place } from '@/lib/data'
 import garments from '@/data/garments.json'
 import { cn, isDesktop, PANEL_SPACE } from '@/lib/utils'
 
@@ -19,44 +17,15 @@ maplibregl.setWorkerUrl(maplibreWorker)
 const TIMELINE_SPACE = 230
 const HEADER_SPACE = 80
 
-/** How a place dot looks. The map key draws the same classes, so it can't drift from the map. */
-const DOT = {
-  live: 'bg-primary text-white shadow-[0_0_0_2px_#fff,0_4px_14px_-2px_rgb(45_91_255/0.5)]',
-  empty: 'border-[1.5px] border-zinc-400 bg-white/85',
-  halo: 'pointer-events-none absolute -inset-[5px] rounded-full border',
-  haloLive: 'border-primary/40',
-  haloEmpty: 'border-zinc-400/60',
-}
 const ease = (t: number) => 1 - Math.pow(1 - t, 3)
 
 // OpenFreeMap: open-source vector tiles from OpenStreetMap data. No API key, no usage limits. Its TileJSON carries the attribution.
-const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron'
-const HIDDEN = /^(airport|label_other|highway-name|highway-shield|road_shield|waterway_line_label|water_name)/
-const ENGLISH = ['coalesce', ['get', 'name:en'], ['get', 'name:latin'], ['get', 'name']]
-
-type StyleJson = { layers: { id: string; type: string; paint?: Record<string, unknown>; layout?: Record<string, unknown> }[] }
-
-/** Recolour Positron to the ModeAtlas neutrals and calm the labels, so the cobalt dots are the only colour on the map. */
-function recolour(style: StyleJson) {
-  const land = '#F4F4F5'
-  for (const l of style.layers) {
-    const p = (l.paint ??= {})
-    const layout = (l.layout ??= {})
-    if (HIDDEN.test(l.id)) layout.visibility = 'none'
-    else if (l.id.startsWith('label_')) layout['text-field'] = ENGLISH
-    if (l.id === 'background') p['background-color'] = land
-    else if (l.id === 'water') p['fill-color'] = '#E1E4EA'
-    else if (l.id === 'waterway') p['line-color'] = '#E1E4EA'
-    else if (['park', 'landuse_residential', 'landcover_wood', 'building'].includes(l.id)) p['fill-color'] = '#EDEDF0'
-    else if (l.id.startsWith('boundary')) p['line-color'] = '#CDCDD3'
-    else if (l.type === 'symbol' && 'text-color' in p) {
-      p['text-color'] = l.id.startsWith('label_country') ? '#71717A' : '#8E8E96'
-      p['text-halo-color'] = land
-      p['text-halo-width'] = 1.2
-    }
-  }
-  return style as unknown as StyleSpecification
-}
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
+// Quieter base map: shop and transport icons go, roads and rails fade, so the garment photos carry the map.
+// Country names go too: a garment known only by its country sits on the country's centre, right on its name, and the
+// marker's tooltip and card name it anyway.
+const HIDDEN = /^(poi|airport|aeroway|label_country)/
+const ROAD = /^(road|highway|bridge|tunnel|railway)/
 
 type Bounds = [number, number, number, number]
 const boundsOf = (ps: { lng: number; lat: number }[]): Bounds => {
@@ -87,67 +56,80 @@ type Props = {
 }
 
 export default function MapView({ places, period, selectedPlace, onSelectPlace, onClosePlace, selectedGarment, onSelectGarment, mapRef }: Props) {
-  const [style, setStyle] = useState<StyleSpecification>()
-  useEffect(() => {
-    // ponytail: no fallback if the style can't load; the map stays grey. Add an OSM raster style as fallback if that bites.
-    fetch(STYLE_URL)
-      .then((r) => r.json())
-      .then((s: StyleJson) => setStyle(recolour(s)))
-  }, [])
-
   const place = places.find((p) => p.name === selectedPlace)
+  // Read per render: a resize across the breakpoint switches at the next render, which is good enough for a popup.
+  const desktop = isDesktop()
 
   return (
     <div className="absolute inset-0 bg-[#F4F4F5]">
-      {style && (
-        <Map
-          ref={mapRef}
-          mapLib={maplibregl}
-          mapStyle={style}
-          initialViewState={{ bounds: ALL_BOUNDS, fitBoundsOptions: { padding: fitPadding() } }}
-          style={{ position: 'absolute', inset: 0 }}
-          minZoom={0.5}
-          maxZoom={15}
-          dragRotate={false}
-          pitchWithRotate={false}
-          touchPitch={false}
-          attributionControl={false}
-          onLoad={(e) => {
-            e.target.touchZoomRotate.disableRotation()
-            e.target.keyboard.disableRotation()
-          }}
-          onClick={onClosePlace}
-        >
-          <AttributionControl position="bottom-right" compact={false} customAttribution='Garments: <a href="https://www.modemuze.nl" target="_blank" rel="noreferrer">Modemuze</a>' />
-          <Dots places={places} selectedPlace={selectedPlace} onSelectPlace={onSelectPlace} />
-          <KeepInView garment={selectedGarment} />
-          {place && (
-            <Popup
-              key={place.name}
-              longitude={place.lng}
-              latitude={place.lat}
-              anchor="bottom"
-              offset={dotRadius(place.inPeriod) + 8}
-              closeButton={false}
-              closeOnClick={false}
-              closeOnMove={false}
-              focusAfterOpen={false}
-              maxWidth="none"
-              className="fm-popup"
-            >
-              <PlaceList place={place} period={period} selectedId={selectedGarment?.id} onSelect={onSelectGarment} onClose={onClosePlace} />
-              <PopupInView panelOpen={!!selectedGarment} />
-            </Popup>
-          )}
-        </Map>
-      )}
-      <ZoomControls mapRef={mapRef} bounds={ALL_BOUNDS} />
+      <Map
+        ref={mapRef}
+        mapLib={maplibregl}
+        mapStyle={STYLE_URL}
+        initialViewState={{ bounds: ALL_BOUNDS, fitBoundsOptions: { padding: fitPadding() } }}
+        style={{ position: 'absolute', inset: 0 }}
+        minZoom={0.5}
+        maxZoom={15}
+        dragRotate={false}
+        pitchWithRotate={false}
+        touchPitch={false}
+        attributionControl={false}
+        onLoad={(e) => {
+          e.target.touchZoomRotate.disableRotation()
+          e.target.keyboard.disableRotation()
+          for (const l of e.target.getStyle().layers) {
+            if (HIDDEN.test(l.id)) e.target.setLayoutProperty(l.id, 'visibility', 'none')
+            else if (l.type === 'line' && ROAD.test(l.id)) e.target.setPaintProperty(l.id, 'line-opacity', 0.35)
+          }
+        }}
+        onClick={onClosePlace}
+      >
+        <AttributionControl position="bottom-right" compact={false} customAttribution='Garments: <a href="https://www.modemuze.nl" target="_blank" rel="noreferrer">Modemuze</a>' />
+        <Dots places={places} period={period} selectedPlace={selectedPlace} onSelectPlace={onSelectPlace} onSelectGarment={onSelectGarment} onClosePlace={onClosePlace} />
+        <KeepInView garment={selectedGarment} />
+        {place && desktop && (
+          <Popup
+            key={place.name}
+            longitude={place.lng}
+            latitude={place.lat}
+            anchor="bottom"
+            offset={dotRadius(place.inPeriod) + 8}
+            closeButton={false}
+            closeOnClick={false}
+            closeOnMove={false}
+            focusAfterOpen={false}
+            maxWidth="none"
+            className="fm-popup"
+          >
+            <PlaceList place={place} period={period} selectedId={selectedGarment?.id} onSelect={onSelectGarment} onClose={onClosePlace} />
+            <PopupInView panelOpen={!!selectedGarment} />
+          </Popup>
+        )}
+      </Map>
+      {/* On a phone a popup over the dot leaves no room; the place slides up from the bottom instead. */}
+      <AnimatePresence>
+        {place && !desktop && (
+          <motion.div
+            key={place.name}
+            role="dialog"
+            aria-label={place.name}
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            exit={{ y: '100%' }}
+            transition={{ type: 'spring', stiffness: 380, damping: 38 }}
+            className="fixed inset-x-0 bottom-0 z-[1001] rounded-t-[22px] bg-white pb-[env(safe-area-inset-bottom)] shadow-float ring-1 ring-black/5"
+          >
+            <PlaceList place={place} period={period} selectedId={selectedGarment?.id} onSelect={onSelectGarment} onClose={onClosePlace} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <ZoomControls mapRef={mapRef} places={places} />
     </div>
   )
 }
 
 /** Dots, grouped when they would overlap. Groups are recomputed per half zoom level, so they split while you zoom. */
-function Dots({ places, selectedPlace, onSelectPlace }: Pick<Props, 'places' | 'selectedPlace' | 'onSelectPlace'>) {
+function Dots({ places, period, selectedPlace, onSelectPlace, onSelectGarment, onClosePlace }: Pick<Props, 'places' | 'period' | 'selectedPlace' | 'onSelectPlace' | 'onSelectGarment' | 'onClosePlace'>) {
   const { current: map } = useMap()
   const [zoomStep, setZoomStep] = useState(() => Math.floor((map?.getZoom() ?? 2) * 2) / 2)
 
@@ -164,7 +146,11 @@ function Dots({ places, selectedPlace, onSelectPlace }: Pick<Props, 'places' | '
   // Play (25 changes a second) don't regroup; the groups are only refilled with the current places for their counts.
   const layout = places.map((p) => `${p.name}:${p.garments.length}`).join('|')
   const named = useMemo(
-    () => clusterByPixels(places.map((place) => ({ place, count: place.garments.length, ...mercator(place.lng, place.lat, zoomStep) }))).map((g) => g.map((m) => m.place.name)),
+    // West to east, so Tab walks the map the way it reads and the intro sweeps across it.
+    () =>
+      clusterByPixels(places.map((place) => ({ place, count: place.garments.length, ...mercator(place.lng, place.lat, zoomStep) })))
+        .sort((a, b) => a[0].place.lng - b[0].place.lng)
+        .map((g) => g.map((m) => m.place.name)),
     [layout, zoomStep], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const byName = new globalThis.Map(places.map((p) => [p.name, p]))
@@ -182,10 +168,17 @@ function Dots({ places, selectedPlace, onSelectPlace }: Pick<Props, 'places' | '
       <Dot
         key={members.map((p) => p.name).join('|')}
         members={members}
+        period={period}
         intro={prev.first ? 0.2 + Math.min(i, 14) * 0.045 : null}
         splitFrom={from && (from[0] !== anchor.lng || from[1] !== anchor.lat) ? from : undefined}
         selected={members.some((p) => p.name === selectedPlace)}
+        onPeek={() => onSelectPlace(anchor.name)}
         onActivate={() => {
+          // A place with one garment has nothing to choose from, so its marker opens the garment itself.
+          if (members.length === 1 && anchor.garments.length === 1) {
+            onClosePlace()
+            return onSelectGarment(anchor.garments[0].id)
+          }
           if (members.length === 1) return onSelectPlace(anchor.name)
           map?.fitBounds(boundsOf(members), { padding: groupPadding(), maxZoom: 11, duration: 1100, easing: ease, essential: true })
         }}
@@ -196,10 +189,11 @@ function Dots({ places, selectedPlace, onSelectPlace }: Pick<Props, 'places' | '
 
 const anchorsOf = (groups: Place[][]) => new globalThis.Map(groups.flatMap((g) => g.map((p) => [p.name, [g[0].lng, g[0].lat] as [number, number]] as const)))
 
-type DotProps = { members: Place[]; intro: number | null; splitFrom?: [number, number]; selected: boolean; onActivate: () => void }
+type DotProps = { members: Place[]; period: Period; intro: number | null; splitFrom?: [number, number]; selected: boolean; onActivate: () => void; onPeek: () => void }
 
-function Dot({ members, intro, splitFrom, selected, onActivate }: DotProps) {
+function Dot({ members, period, intro, splitFrom, selected, onActivate, onPeek }: DotProps) {
   const { current: map } = useMap()
+  const reducedMotion = useReducedMotion()
   const anchor = members[0]
   const total = members.reduce((n, p) => n + p.garments.length, 0)
   const live = members.reduce((n, p) => n + p.inPeriod, 0)
@@ -210,10 +204,29 @@ function Dot({ members, intro, splitFrom, selected, onActivate }: DotProps) {
       ? `${members.slice(0, 2).map((p) => p.name).join(', ')} and ${members.length - 2} more places`
       : `${members.slice(0, -1).map((p) => p.name).join(', ')} and ${members.at(-1)!.name}`
     : anchor.name
+  // A group fans out one photo per place; a single place shows its own cover.
+  const covers = members.slice(0, 3).map((p) => coverOf([p], period))
+  // While the period moves (or Play runs), a place that gains its first garment sends out a ring, so arrivals catch the eye.
+  const [arrivals, setArrivals] = useState({ live, n: 0 })
+  if (arrivals.live !== live) setArrivals({ live, n: arrivals.live === 0 && live > 0 ? arrivals.n + 1 : arrivals.n })
   const countText = live === total ? `${total} ${total === 1 ? 'garment' : 'garments'}` : `${live} of ${total} garments in this period`
   // Near the top edge the tooltip opens below the dot, so the header doesn't cover it.
   const [below, setBelow] = useState(false)
-  const measure = (e: { currentTarget: Element }) => setBelow(e.currentTarget.getBoundingClientRect().top < HEADER_SPACE + 90)
+  // The preview photos load on the first hover or focus, not for every place at once.
+  const [peeked, setPeeked] = useState(false)
+  const measure = (e: { currentTarget: Element }) => {
+    setBelow(e.currentTarget.getBoundingClientRect().top < HEADER_SPACE + 150)
+    setPeeked(true)
+  }
+  // A place with several garments has no tooltip: resting the mouse on it opens its card, as a tap does on a phone.
+  // The short wait keeps a mouse crossing the map from opening every card it passes.
+  const only = !isGroup && anchor.garments.length === 1 ? anchor.garments[0] : null
+  const peekTimer = useRef(0)
+  const peek = (e: ReactPointerEvent<Element>) => {
+    measure(e)
+    if (e.pointerType === 'mouse' && !isGroup && !only) peekTimer.current = window.setTimeout(onPeek, 180)
+  }
+  useEffect(() => () => clearTimeout(peekTimer.current), [])
 
   // Entrance: the first paint pops the dots in one by one; a dot split off a group springs out from the group's old spot.
   const [initial] = useState(() => {
@@ -244,52 +257,97 @@ function Dot({ members, intro, splitFrom, selected, onActivate }: DotProps) {
           type="button"
           aria-label={`${names}, ${countText}${isGroup ? '. Zoom in to see each place.' : ''}`}
           aria-pressed={isGroup ? undefined : selected}
-          onPointerEnter={measure}
+          onPointerEnter={peek}
+          onPointerLeave={() => clearTimeout(peekTimer.current)}
           onFocus={measure}
           initial={{ width: size, height: size }}
           animate={{ width: size, height: size }}
           transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-          className={cn(
-            'peer relative grid cursor-pointer place-items-center rounded-full transition-[background-color,border-color,box-shadow,scale] duration-200 ease-out outline-none hover:scale-[1.08] active:scale-95 focus-visible:ring-[3px] focus-visible:ring-foreground',
-            live ? DOT.live : DOT.empty,
-          )}
+          className="peer relative cursor-pointer rounded-full transition-[scale] duration-200 ease-out outline-none hover:scale-[1.08] active:scale-95 focus-visible:ring-[3px] focus-visible:ring-foreground"
         >
-          {/* A group gets a thin halo, so "several places" reads by shape as well as by the count. */}
-          {isGroup && <span className={cn(DOT.halo, live ? DOT.haloLive : DOT.haloEmpty)} />}
-          <span
-            className={cn(
-              'pointer-events-none absolute rounded-full border-2 border-foreground transition-[opacity,scale] duration-200 ease-out',
-              isGroup ? '-inset-[9px]' : '-inset-[5px]',
-              selected ? 'scale-100 opacity-100' : 'scale-75 opacity-0',
-            )}
-          />
-          {live > 1 && (
-            <span className="font-heading text-[13px] leading-none font-medium tabular-nums">
-              <NumberFlow value={live} />
-            </span>
+          <PhotoDot covers={covers} live={live > 0} count={live} selected={selected} />
+          {arrivals.n > 0 && !reducedMotion && (
+            <motion.span
+              key={arrivals.n}
+              aria-hidden
+              initial={{ scale: 1, opacity: 0.8 }}
+              animate={{ scale: 2, opacity: 0 }}
+              transition={{ duration: 0.9, ease: 'easeOut' }}
+              className="pointer-events-none absolute inset-0 rounded-full border-2 border-primary"
+            />
           )}
         </motion.button>
-        <span
-          role="tooltip"
-          className={cn(
-            'pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-[10px] bg-foreground px-3 py-2 text-left whitespace-nowrap opacity-0 shadow-float transition-[opacity,translate] duration-150 ease-out peer-hover:translate-y-0 peer-hover:opacity-100 peer-focus-visible:translate-y-0 peer-focus-visible:opacity-100',
-            below ? 'top-full mt-3 -translate-y-1' : 'bottom-full mb-3 translate-y-1',
-          )}
-        >
-          <span className="block font-heading text-[15px] leading-tight text-white">{names}</span>
-          <span className="block text-xs text-white/65">
-            {isGroup ? (
-              `${countText}. Click to zoom in.`
+        {/* White, like the cards: a group previews its garments, a place with one garment shows it. */}
+        {(isGroup || only) && (
+          <span
+            role="tooltip"
+            className={cn(
+              'pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-2xl bg-white p-2 text-left whitespace-nowrap opacity-0 shadow-float ring-1 ring-black/5 transition-[opacity,translate] duration-150 ease-out peer-hover:translate-y-0 peer-hover:opacity-100 peer-focus-visible:translate-y-0 peer-focus-visible:opacity-100',
+              below ? 'top-full mt-3 -translate-y-1' : 'bottom-full mb-3 translate-y-1',
+            )}
+          >
+            {only ? (
+              <span className="flex items-center gap-3 pr-2">
+                <span className={cn('h-14 w-11 shrink-0 overflow-hidden rounded-lg bg-muted ring-1 ring-black/5', !live && 'opacity-50 grayscale')}>{peeked && <GarmentImage garment={only} size="thumb" />}</span>
+                <span className="min-w-0">
+                  <span className="block max-w-60 truncate text-sm font-medium text-foreground">{only.title}</span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    {names}, {only.dateLabel}
+                  </span>
+                </span>
+              </span>
             ) : (
               <>
-                <span aria-hidden>{flag(anchor.country)} </span>
-                {countryName(anchor.country)}, {countText}
+                <span className="flex gap-1">
+                  {members.flatMap((p) => p.garments).slice(0, 4).map((g) => (
+                    <span key={g.id} className={cn('h-12 w-9 overflow-hidden rounded-md bg-muted', !inPeriod(g, period) && 'opacity-50 grayscale')}>
+                      {peeked && <GarmentImage garment={g} size="thumb" />}
+                    </span>
+                  ))}
+                  {total > 4 && <span className="grid h-12 w-9 place-items-center rounded-md bg-muted text-xs text-muted-foreground tabular-nums">+{total - 4}</span>}
+                </span>
+                <span className="mt-2 block px-1 text-sm font-medium text-foreground">{names}</span>
+                <span className="block px-1 pb-0.5 text-xs text-muted-foreground">{live < total ? countText : 'Click to zoom in'}</span>
               </>
             )}
           </span>
-        </span>
+        )}
       </motion.div>
     </Marker>
+  )
+}
+
+/**
+ * How a place looks on the map: its photo in a round frame, with the count in a badge. A group fans the photos of its
+ * first places behind it, so "several places" reads by shape too. Outside the period the photo goes grey and faint.
+ * The map key draws this same component, so it can't drift from the map.
+ */
+function PhotoDot({ covers, live, count, selected = false }: { covers: Garment[]; live: boolean; count: number; selected?: boolean }) {
+  const frame = cn(
+    'absolute inset-0 overflow-hidden rounded-full bg-muted transition-[filter,opacity,box-shadow] duration-300',
+    // Selected: the frame itself turns blue, so there is one circle, not a second ring around it.
+    selected
+      ? 'shadow-[0_0_0_3px_var(--color-primary),0_4px_14px_-2px_rgb(0_0_0/0.35)]'
+      : live
+        ? 'shadow-[0_0_0_2px_#fff,0_4px_14px_-2px_rgb(0_0_0/0.35)]'
+        : 'opacity-60 shadow-[0_0_0_1.5px_#a1a1aa] grayscale',
+  )
+  return (
+    <>
+      {covers.slice(1).map((g, i) => (
+        <span key={g.id} aria-hidden className={frame} style={{ translate: `${i ? 7 : -7}px -3px`, scale: '0.86' }}>
+          <GarmentImage garment={g} size="thumb" />
+        </span>
+      ))}
+      <span aria-hidden className={frame}>
+        <GarmentImage garment={covers[0]} size="thumb" />
+      </span>
+      {count > 1 && (
+        <span aria-hidden className="absolute -right-1.5 -bottom-1 min-w-5 rounded-full bg-primary px-1.5 py-0.5 text-center font-heading text-[11px] leading-none font-medium text-white tabular-nums shadow-[0_0_0_2px_#fff]">
+          <NumberFlow value={count} />
+        </span>
+      )}
+    </>
   )
 }
 
@@ -331,7 +389,7 @@ function PopupInView({ panelOpen }: { panelOpen: boolean }) {
   return <span ref={ref} hidden />
 }
 
-function ZoomControls({ mapRef, bounds }: { mapRef: RefObject<MapRef | null>; bounds: Bounds }) {
+function ZoomControls({ mapRef, places }: { mapRef: RefObject<MapRef | null>; places: Place[] }) {
   const [showKey, setShowKey] = useState(false)
   const surface = 'rounded-xl bg-white/90 shadow-float ring-1 ring-black/5 backdrop-blur-md'
   const btn =
@@ -356,7 +414,7 @@ function ZoomControls({ mapRef, bounds }: { mapRef: RefObject<MapRef | null>; bo
               <KeyRow count={1}>1 garment</KeyRow>
               <KeyRow count={3}>3 garments, bigger is more</KeyRow>
               <KeyRow count={0}>None in this period</KeyRow>
-              <KeyRow count={1} group>
+              <KeyRow count={2} group>
                 Nearby places, click to zoom
               </KeyRow>
             </ul>
@@ -391,9 +449,13 @@ function ZoomControls({ mapRef, bounds }: { mapRef: RefObject<MapRef | null>; bo
         <button
           type="button"
           className={btn}
-          aria-label="Show all places"
-          title="Show all places"
-          onClick={() => mapRef.current?.fitBounds(bounds, { padding: fitPadding(), duration: 1100, easing: ease })}
+          aria-label="Fit the places in this period"
+          title="Fit the places in this period"
+          onClick={() => {
+            // The places the period and filters show; with none, every place, so the button never does nothing.
+            const live = places.filter((p) => p.inPeriod)
+            mapRef.current?.fitBounds(live.length ? boundsOf(live) : ALL_BOUNDS, { padding: fitPadding(), maxZoom: 9, duration: 1100, easing: ease })
+          }}
         >
           <Maximize className="size-4" />
         </button>
@@ -402,15 +464,16 @@ function ZoomControls({ mapRef, bounds }: { mapRef: RefObject<MapRef | null>; bo
   )
 }
 
-/** One row of the map key: a dot drawn exactly as the map draws it for `count` garments. */
+const KEY_PHOTOS = garments as Garment[]
+
+/** One row of the map key: a place drawn exactly as the map draws it for `count` garments, with real photos. */
 function KeyRow({ count, group, children }: { count: number; group?: boolean; children: string }) {
   const size = dotRadius(count) * 2
   return (
     <li className="flex items-center gap-3">
-      <span aria-hidden className="grid size-7 shrink-0 place-items-center">
-        <span className={cn('relative grid place-items-center rounded-full', count ? DOT.live : DOT.empty)} style={{ width: size, height: size }}>
-          {group && <span className={cn(DOT.halo, DOT.haloLive)} />}
-          {count > 1 && <span className="font-heading text-[13px] leading-none font-medium tabular-nums">{count}</span>}
+      <span aria-hidden className="grid size-12 shrink-0 place-items-center">
+        <span className="relative" style={{ width: size, height: size }}>
+          <PhotoDot covers={KEY_PHOTOS.slice(0, group ? 3 : 1)} live={count > 0} count={count} />
         </span>
       </span>
       {children}
@@ -421,19 +484,18 @@ function KeyRow({ count, group, children }: { count: number; group?: boolean; ch
 type PlaceListProps = { place: Place; period: Period; selectedId?: string; onSelect: (id: string) => void; onClose: () => void }
 
 function PlaceList({ place, period, selectedId, onSelect, onClose }: PlaceListProps) {
-  const n = place.garments.length
-  const first = place.garments[0].start
-  const last = Math.max(...place.garments.map((g) => g.end))
+  // The photos show the count and their dates; the header only says where. The country only when the name isn't it.
+  const country = countryName(place.country)
   return (
-    <div className="w-[300px]">
+    <div className="w-full md:w-[300px]">
       <div className="relative border-b border-border px-5 pt-4 pr-12 pb-3">
         <h2 className="font-heading text-[22px] leading-tight text-foreground">{place.name}</h2>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">
-          <span aria-hidden>{flag(place.country)} </span>
-          {countryName(place.country)}, {n} {n === 1 ? 'garment' : 'garments'}
-          {n > 1 && <>, <span className="whitespace-nowrap">{first === last ? first : `${first}–${last}`}</span></>}
-          {place.inPeriod < n && `, ${place.inPeriod} in this period`}
-        </p>
+        {country !== place.name && (
+          <p className="mt-0.5 text-[13px] text-muted-foreground">
+            <span aria-hidden>{flag(place.country)} </span>
+            {country}
+          </p>
+        )}
         <button
           type="button"
           onClick={onClose}
@@ -443,7 +505,7 @@ function PlaceList({ place, period, selectedId, onSelect, onClose }: PlaceListPr
           <X className="size-4" />
         </button>
       </div>
-      <ul className="max-h-[336px] overflow-y-auto overscroll-contain p-2">
+      <ul className="max-h-[min(336px,45svh)] overflow-y-auto overscroll-contain p-2">
         {place.garments.map((g, i) => {
           const live = inPeriod(g, period)
           const active = g.id === selectedId
@@ -458,22 +520,18 @@ function PlaceList({ place, period, selectedId, onSelect, onClose }: PlaceListPr
                   active && 'bg-muted',
                 )}
               >
-                <span className={cn('h-12 w-10 shrink-0 overflow-hidden rounded-md ring-1 ring-black/5 transition-opacity', !live && 'opacity-45')}>
+                <span className={cn('h-12 w-10 shrink-0 overflow-hidden rounded-md ring-1 ring-black/5 transition-[opacity,filter]', !live && 'opacity-45 grayscale')}>
                   <span className="block size-full transition-transform duration-500 ease-out group-hover:scale-110">
                     <GarmentImage garment={g} size="thumb" />
                   </span>
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className={cn('block truncate text-sm font-medium text-foreground', !live && 'text-foreground/50')}>{g.title}</span>
-                  <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <span className="truncate">
-                      {g.dateLabel}
-                      {!live && ', outside period'}
-                    </span>
-                    <DateSpan garment={g} />
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {g.dateLabel}
+                    {!live && ', outside period'}
                   </span>
                 </span>
-                <span className={cn('mr-1 size-1.5 shrink-0 rounded-full bg-primary transition-[opacity,scale] duration-200', active ? 'scale-100 opacity-100' : 'scale-0 opacity-0')} aria-hidden />
               </button>
             </motion.li>
           )

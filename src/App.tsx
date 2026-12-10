@@ -13,7 +13,7 @@ import Button21 from '@/components/watermelon/button-21'
 import { ContinuousTabs } from '@/components/watermelon/continuous-tabs'
 import { MorphingButton } from '@/components/watermelon/morphing-button'
 import garmentsData from '@/data/garments.json'
-import { applyFilters, groupByPlace, MAX_YEAR, MIN_YEAR, NO_FILTERS, type Filters as FilterState, type Garment, type Period } from '@/lib/data'
+import { applyFilters, groupByPlace, inPeriod, MAX_YEAR, MIN_YEAR, NO_FILTERS, type Filters as FilterState, type Garment, type Period } from '@/lib/data'
 import { isAdmin, lockedView, log } from '@/lib/log'
 import { isDesktop, PANEL_SPACE } from '@/lib/utils'
 
@@ -96,6 +96,11 @@ function Explorer() {
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   })
+  // From an empty view: every garment again, so the way out also undoes a period that left nothing.
+  const clearAll = () => {
+    changeFilters(NO_FILTERS)
+    setPeriod([MIN_YEAR, MAX_YEAR])
+  }
   const changeFilters = (f: FilterState) => {
     setFilters(f)
     log('filter_change', f)
@@ -159,7 +164,7 @@ function Explorer() {
           </div>
         )}
         <div className="pointer-events-auto">
-          <Filters garments={garments} value={filters} onChange={changeFilters} shown={filtered.length} />
+          <Filters garments={garments} value={filters} onChange={changeFilters} shown={filtered.filter((g) => inPeriod(g, period)).length} period={lockedView === 'grid' ? undefined : period} onPeriodChange={setPeriod} />
         </div>
         <Button21 />
       </header>
@@ -206,7 +211,7 @@ function Explorer() {
         <AnimatePresence>
           {view === 'grid' && (
             <motion.div key="grid" className="absolute inset-0 z-[1100]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
-              <GridView garments={filtered} selectedId={garmentId ?? undefined} onSelect={openGarment} panelOpen={!!garment} onClearFilters={() => changeFilters(NO_FILTERS)} />
+              <GridView garments={filtered.filter((g) => inPeriod(g, period))} selectedId={garmentId ?? undefined} onSelect={openGarment} panelOpen={!!garment} onClearFilters={clearAll} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -214,7 +219,7 @@ function Explorer() {
         <AnimatePresence>
           {view === 'timeline' && (
             <motion.div key="timeline" className="absolute inset-0 z-[1100]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
-              <TimelineView garments={filtered} selectedId={garmentId ?? undefined} onSelect={openGarment} panelOpen={!!garment} onClearFilters={() => changeFilters(NO_FILTERS)} />
+              <TimelineView garments={filtered} period={period} selectedId={garmentId ?? undefined} onSelect={openGarment} panelOpen={!!garment} onClearFilters={clearAll} />
             </motion.div>
           )}
         </AnimatePresence>

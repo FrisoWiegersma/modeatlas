@@ -1,8 +1,7 @@
 // Kokonut UI Momentum Rail (MIT, Dorian Baffier), adapted for ModeAtlas date groups.
 // Keeps its mouse flick, spring snapping, native touch scrolling and keyboard navigation.
-import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { motion } from 'motion/react'
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, type ReactNode, type Ref, type RefObject } from 'react'
 
 export type CarouselHandle = { goTo: (index: number) => void }
 
@@ -408,13 +407,11 @@ function useMomentumRail(
 /* ------------------------------------------------------------------ */
 
 
-export default function CarouselCards({ children, count, onActiveChange, ref }: { children: ReactNode; count: number; onActiveChange: (index: number) => void; ref: Ref<CarouselHandle> }) {
+export default function CarouselCards({ children, onActiveChange, ref }: { children: ReactNode; onActiveChange: (index: number) => void; ref: Ref<CarouselHandle> }) {
   const scrollerRef = useRef<HTMLElement>(null)
   const trackRef = useRef<HTMLUListElement>(null)
-  const [active, setActive] = useState(0)
-  const { goTo, currentIndex } = useMomentumRail(scrollerRef, trackRef, (index) => { setActive(index); onActiveChange(index) })
+  const { goTo } = useMomentumRail(scrollerRef, trackRef, onActiveChange)
   useImperativeHandle(ref, () => ({ goTo }), [goTo])
-  const arrowClass = 'grid size-11 shrink-0 place-items-center rounded-full bg-white text-foreground ring-1 ring-black/5 transition-[background-color,scale,opacity] hover:bg-zinc-100 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-disabled:pointer-events-none aria-disabled:opacity-30 motion-reduce:transition-none'
 
   return (
     <div className="@container/rail flex min-h-0 flex-1 flex-col justify-center">
@@ -431,17 +428,6 @@ export default function CarouselCards({ children, count, onActiveChange, ref }: 
           {children}
         </ul>
       </motion.section>
-      <div className="mt-2 flex items-center justify-center gap-5 pb-5 sm:mt-4 sm:pb-8">
-        <button type="button" aria-label="Previous date" aria-disabled={active === 0} onClick={() => { if (active > 0) goTo(currentIndex() - 1) }} className={arrowClass}>
-          <ChevronLeft aria-hidden className="size-4" />
-        </button>
-        <p aria-live="polite" aria-atomic="true" className="min-w-24 text-center text-[13px] text-muted-foreground tabular-nums">
-          <span className="font-medium text-foreground">{active + 1}</span> of {count} dates
-        </p>
-        <button type="button" aria-label="Next date" aria-disabled={active === count - 1} onClick={() => { if (active < count - 1) goTo(currentIndex() + 1) }} className={arrowClass}>
-          <ChevronRight aria-hidden className="size-4" />
-        </button>
-      </div>
     </div>
   )
 }

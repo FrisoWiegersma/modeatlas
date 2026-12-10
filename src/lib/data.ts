@@ -80,17 +80,6 @@ export function histogram(garments: Garment[], size = 25, min = MIN_YEAR, max = 
   return bins
 }
 
-/** Garments sorted by start year, grouped by the century they start in (1899 is in the 1800s). */
-export function byCentury(garments: Garment[]) {
-  const groups: { century: number; garments: Garment[] }[] = []
-  for (const g of [...garments].sort((a, b) => a.start - b.start || a.end - b.end)) {
-    const century = Math.floor(g.start / 100) * 100
-    if (groups.at(-1)?.century !== century) groups.push({ century, garments: [] })
-    groups.at(-1)!.garments.push(g)
-  }
-  return groups
-}
-
 /** A shared timeline junction means the same museum date range, rather than a possible overlap. */
 export function byDate(garments: Garment[]) {
   const groups: { start: number; end: number; garments: Garment[] }[] = []
@@ -117,8 +106,14 @@ export function groupByPlace(garments: Garment[], period: Period): Place[] {
   return [...byName.values()].sort((a, b) => b.garments.length - a.garments.length)
 }
 
-/** Dot radius in px. Area grows with the count. */
-export const dotRadius = (count: number) => (count === 0 ? 6 : Math.min(34, 5 + 4 * Math.sqrt(count)))
+/** Photo-marker radius in px. Area grows with the count; a place with nothing in the period shrinks to a small grey photo. */
+export const dotRadius = (count: number) => (count === 0 ? 13 : Math.min(36, 16 + 3 * Math.sqrt(count)))
+
+/** The photo a place or group shows on the map: its oldest garment in the period, else its oldest garment. */
+export const coverOf = (places: Place[], period: Period) => {
+  const all = places.flatMap((p) => p.garments)
+  return all.find((g) => inPeriod(g, period)) ?? all[0]
+}
 
 /** Web Mercator world pixels at a zoom level (512 px tiles, as MapLibre uses). Pure, so clustering doesn't need the map. */
 export function mercator(lng: number, lat: number, zoom: number) {

@@ -1,21 +1,34 @@
 import { Check, SlidersHorizontal, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
-import { applyFilters, filterCount, NO_FILTERS, options, type Filters as FilterState, type Garment } from '@/lib/data'
+import { applyFilters, filterCount, inPeriod, MAX_YEAR, MIN_YEAR, NO_FILTERS, options, type Filters as FilterState, type Garment, type Period } from '@/lib/data'
 import { cn } from '@/lib/utils'
 
 // Pattern from Watermelon `filter-disclosure` (a pill that morphs into a panel). That component is single-select
 // with react-icons, so this is a multi-select version with two groups and lucide icons.
 
-type Props = { garments: Garment[]; value: FilterState; onChange: (f: FilterState) => void; shown: number }
+// `period` is left out in the study's grid condition, the plain baseline without a timeline (roadmap F6).
+type Props = { garments: Garment[]; value: FilterState; onChange: (f: FilterState) => void; shown: number; period?: Period; onPeriodChange: (p: Period) => void }
+
+const CENTURIES = [1500, 1600, 1700, 1800, 1900, 2000]
+const ALL: Period = [MIN_YEAR, MAX_YEAR]
+const same = (a: Period, b: Period) => a[0] === b[0] && a[1] === b[1]
 
 const MORPH = { type: 'spring', bounce: 0.18, duration: 0.5 } as const
 
-export function Filters({ garments, value, onChange, shown }: Props) {
+export function Filters({ garments, value, onChange, shown, period, onPeriodChange }: Props) {
   const [open, setOpen] = useState(false)
   const panelRef = useRef<HTMLDivElement>(null)
   const pillRef = useRef<HTMLButtonElement>(null)
-  const active = filterCount(value)
+  const narrowed = !!period && !same(period, ALL)
+  const active = filterCount(value) + (narrowed ? 1 : 0)
+  // Centuries, counted among what the type and museum choices let through. The map's slider sets the same period, so a
+  // range it set that isn't one century leaves no pill pressed, and "Clear all" resets it.
+  const inFilters = applyFilters(garments, value)
+  const centuries = CENTURIES.map((c) => {
+    const p: Period = [c, Math.min(c + 99, MAX_YEAR)]
+    return { c, p, count: inFilters.filter((g) => inPeriod(g, p)).length }
+  })
 
   // Counts follow the other group's choice, so a number always says what you get when you add that option.
   const types = options(applyFilters(garments, { ...value, types: [] }), 'type')
@@ -74,6 +87,7 @@ export function Filters({ garments, value, onChange, shown }: Props) {
                     type="button"
                     onClick={() => {
                       onChange(NO_FILTERS)
+                      onPeriodChange(ALL)
                       panelRef.current?.focus() // the button disappears, so keep focus in the panel
                     }}
                     className="rounded-full px-2.5 py-1 text-[13px] font-medium text-primary transition-colors hover:bg-primary/8 focus-visible:outline-2 focus-visible:outline-primary"
@@ -92,6 +106,40 @@ export function Filters({ garments, value, onChange, shown }: Props) {
               </div>
 
               <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pt-4 pb-5">
+                {period && (
+                  <fieldset className="mb-5">
+                    <legend className="text-[13px] text-muted-foreground">Period</legend>
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {centuries.map(({ c, p, count }) => {
+                        const on = same(period, p)
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            aria-pressed={on}
+                            onClick={() => onPeriodChange(on ? ALL : p)}
+                            className={cn(
+                              'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-[background-color,border-color,color,scale] duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                              on ? 'border-foreground bg-foreground text-white' : 'border-border bg-white text-foreground hover:border-zinc-300 hover:bg-muted',
+                              !on && count === 0 && 'text-muted-foreground',
+                            )}
+                          >
+                            <span className={cn('grid overflow-hidden transition-[width,opacity] duration-200', on ? 'w-3.5 opacity-100' : 'w-0 opacity-0')} aria-hidden>
+                              <Check className="size-3.5" strokeWidth={2.5} />
+                            </span>
+                            {c}s
+                            <span className={cn('tabular-nums', on ? 'text-white/60' : 'text-muted-foreground')}>{count}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                    {narrowed && !centuries.some(({ p }) => same(period, p)) && (
+                      <p className="mt-2 text-[13px] text-muted-foreground">
+                        {period[0]}–{period[1] === MAX_YEAR ? 'now' : period[1]}, set on the map
+                      </p>
+                    )}
+                  </fieldset>
+                )}
                 <fieldset>
                   <legend className="text-[13px] text-muted-foreground">Type</legend>
                   <div className="mt-2.5 flex flex-wrap gap-1.5">

@@ -1,6 +1,7 @@
 // Run with `npm run check`. Throws on the first failing assertion.
-import { applyFilters, byCentury, byDate, clusterByPixels, groupByPlace, histogram, inPeriod, countryName, flag, flagColours, mercator, options, shiftWindow, snapToEnd, type Garment } from './data.ts'
+import { applyFilters, coverOf, byDate, clusterByPixels, groupByPlace, histogram, inPeriod, countryName, flag, flagColours, mercator, options, shiftWindow, snapToEnd, type Garment } from './data.ts'
 import garmentsData from '../data/garments.json' with { type: 'json' }
+import garmentBackgrounds from '../data/garment-backgrounds.json' with { type: 'json' }
 
 function check(ok: boolean, msg: string) {
   if (!ok) throw new Error(`check failed: ${msg}`)
@@ -31,6 +32,10 @@ const groups = clusterByPixels([
 check(groups.length === 2, 'two groups')
 check(groups[0][0].id === 'big' && groups[0][1].id === 'small', 'big anchors, small joins')
 
+// Map photo: the oldest garment in the period, else the oldest at all.
+check(coverOf(places, [1650, 1750]).start === 1600 && coverOf([places[0]], [1900, 1950]).start === 1900, 'cover in period')
+check(coverOf([places[0]], [1500, 1550]).start === 1600, 'cover falls back to oldest')
+
 // Filters: empty list means all; lists combine with AND across fields, OR within a field.
 const pool = [g('A', 1900, 1910, 'skirt', 'M1'), g('A', 1900, 1910, 'bodice', 'M2'), g('B', 1900, 1910, 'skirt', 'M2')]
 check(applyFilters(pool, { types: [], museums: [] }).length === 3, 'no filters keeps all')
@@ -41,11 +46,6 @@ check(JSON.stringify(options(pool, 'type')) === '[{"value":"bodice","count":1},{
 // Histogram: a range counts in every bin it overlaps.
 const bins = histogram([g('A', 1890, 1910)], 25, 1850, 1949)
 check(bins.length === 4 && bins.map((b) => b.count).join() === '0,1,1,0', 'histogram overlap')
-
-// Centuries: sorted by start, grouped by the century a garment starts in.
-const cs = byCentury([g('A', 1950, 1960), g('B', 1899, 1910), g('C', 1800, 1850)])
-check(cs.map((c) => `${c.century}:${c.garments.length}`).join() === '1800:2,1900:1', 'century groups')
-check(cs[0].garments[0].start === 1800, 'sorted by start')
 
 // Timeline junctions join matching dates; overlapping ranges and different end years remain separate.
 const dates = byDate([g('A', 1967, 1967), g('B', 1950, 1970), g('C', 1967, 1967), g('D', 1950, 1960)])
@@ -69,5 +69,12 @@ check(flag('NL') === '🇳🇱' && flag('gb') === '🇬🇧' && flag('') === '',
 
 // Every country in the data has flag colours for its garment page.
 for (const code of new Set((garmentsData as Garment[]).map((x) => x.country))) check(!!flagColours(code), `flag colours for ${code}`)
+
+const backgrounds: Record<string, string> = garmentBackgrounds
+check(Object.keys(backgrounds).length === garmentsData.length, 'one background assignment per garment')
+check(new Set(Object.values(backgrounds)).size === garmentsData.length, 'all garment background sources are distinct')
+for (const { id } of garmentsData) {
+  check(!!backgrounds[id], `background source for ${id}`)
+}
 
 console.log('data checks passed')
