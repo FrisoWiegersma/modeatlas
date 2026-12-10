@@ -92,6 +92,7 @@ export default function MapView({ places, period, selectedPlace, onSelectPlace, 
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     setMapError(null)
+    if (style) return // a retry after a WebGL failure: the style is fine, the new map (key={attempt}) is the fix
     fetch(STYLE_URL)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`map style answered ${r.status}`))))
       .then((s: StyleJson) => setStyle(recolour(s)))
@@ -99,7 +100,7 @@ export default function MapView({ places, period, selectedPlace, onSelectPlace, 
         console.error('[ModeAtlas] map style failed to load', e)
         setMapError("The map couldn't reach its map service. Check the connection, or whether a blocker stops openfreemap.org.")
       })
-  }, [attempt])
+  }, [attempt]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const place = places.find((p) => p.name === selectedPlace)
 
@@ -107,6 +108,7 @@ export default function MapView({ places, period, selectedPlace, onSelectPlace, 
     <div className="absolute inset-0 bg-[#F4F4F5]">
       {style && (
         <Map
+          key={attempt} // a retry builds a new map: a map that lost WebGL never recovers on its own
           ref={mapRef}
           mapLib={maplibregl}
           mapStyle={style}

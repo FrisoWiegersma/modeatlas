@@ -63,6 +63,8 @@ export function CompareView({ garment, show3d, initialStory = null, onClose, onS
     // Capture phase, so Esc closes this view before the panel behind it reacts. A full-screen pane closes first.
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
+      // An open term card closes on its own (Radix listens on document, after this); only the card should go.
+      if (document.querySelector('[data-radix-popper-content-wrapper]')) return
       e.stopPropagation()
       if (bigRef.current) setBig(null)
       else onClose()

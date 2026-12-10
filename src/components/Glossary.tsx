@@ -86,7 +86,8 @@ const indexReady = import('@/data/stories-en.json').then(({ default: stories }) 
 })
 function useIndex() {
   const [value, setValue] = useState(index)
-  useEffect(() => void (index ? undefined : indexReady.then(setValue)), [])
+  // Always subscribe: the index can finish between this render and the effect, and a settled promise still calls back.
+  useEffect(() => void indexReady.then(setValue), [])
   return value
 }
 export const useTermIndex = () => useIndex()?.garments ?? null
@@ -161,6 +162,7 @@ function Term({ entry, text }: { entry: Entry; text: string }) {
           onPointerEnter={(e) => mouse(e, true)}
           onPointerLeave={(e) => mouse(e, false)}
           onOpenAutoFocus={(e) => viaHover.current && e.preventDefault()}
+          onEscapeKeyDown={(e) => e.stopPropagation()} // close this card, not the garment behind it
           className="z-[2000] w-[min(19rem,calc(100vw-2rem))] origin-(--radix-popover-content-transform-origin) rounded-[18px] bg-foreground/95 p-4 pb-3.5 text-left text-white shadow-[0_1px_2px_rgb(0_0_0/0.2),0_18px_40px_-12px_rgb(0_0_0/0.5)] ring-1 ring-white/10 backdrop-blur-md outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-90 data-[state=open]:duration-200 data-[state=open]:ease-[cubic-bezier(0.2,0.8,0.2,1)] data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
         >
           <p className="text-[10.5px] font-medium tracking-[0.14em] text-white/45 uppercase">{LABEL[entry.kind ?? 'term']}</p>

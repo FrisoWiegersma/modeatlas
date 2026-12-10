@@ -48,11 +48,9 @@ function Explorer() {
   const mapRef = useRef<MapRef>(null)
 
   // Everything below is derived from the state above, so every view updates in the same render.
-  const termGarments = term ? (termIndex?.get(term) ?? []) : null
-  const filtered = useMemo(() => {
-    const f = applyFilters(garments, filters)
-    return termGarments ? f.filter((g) => termGarments.includes(g)) : f
-  }, [filters, termGarments])
+  // A term's garments that the filters also let through, so its chip, the map frame and every view agree.
+  const termGarments = useMemo(() => (term ? applyFilters(termIndex?.get(term) ?? [], filters) : null), [term, termIndex, filters])
+  const filtered = useMemo(() => termGarments ?? applyFilters(garments, filters), [termGarments, filters])
   const places = useMemo(() => groupByPlace(filtered, period), [filtered, period])
   const garment = garments.find((g) => g.id === garmentId) ?? null
 
@@ -74,8 +72,9 @@ function Explorer() {
     if (name !== placeName) log('place_open', { place: name })
     setPlaceName(name)
   }
-  const openGarment = (id: string) => {
-    if (id !== garmentId) log('garment_open', { garment: id, from: view === 'map' ? 'list' : view })
+  // `from` keeps its meaning across a study; `via` is added for opens that didn't come from the view itself.
+  const openGarment = (id: string, via?: 'surprise' | 'term') => {
+    if (id !== garmentId) log('garment_open', { garment: id, from: view === 'map' ? 'list' : view, ...(via && { via }) })
     seen.current.add(id)
     setGarmentId(id)
     // On a phone the panel covers the map and showed what the full page shows, so skip it and open the page.
@@ -86,6 +85,8 @@ function Explorer() {
     log('garment_open', { garment: id, from: 'related' })
     seen.current.add(id)
     setGarmentId(id)
+    // The full page may be open on one of the old garment's stories; the new one has its own.
+    setFull((f) => f && { ...f, story: null })
   }
   const closeGarment = () => {
     if (garmentId) log('garment_close', { garment: garmentId })
@@ -124,13 +125,14 @@ function Explorer() {
 
   // From a term card: show everything that names the term, on the whole timeline, with the map framed around it.
   const explore = (t: string) => {
+    if (!termIndex) return // not loaded yet: narrowing now would empty every view
     log('term_explore', { term: t })
     if (full) closeFull()
     setGarmentId(null)
     setPlaceName(null)
     setTerm(t)
     setPeriod([MIN_YEAR, MAX_YEAR])
-    const found = termIndex?.get(t) ?? []
+    const found = applyFilters(termIndex?.get(t) ?? [], filters)
     const map = mapRef.current
     if (!map || !found.length || view !== 'map') return
     const lngs = found.map((g) => g.lng)
@@ -140,7 +142,8 @@ function Explorer() {
 
   // From the term list: open the garment, or its full page on the story that says the word.
   const goToMention = (id: string, story?: string) => {
-    if (!story) return openGarment(id)
+    if (!story) return openGarment(id, 'term')
+    if (id !== garmentId) log('garment_open', { garment: id, from: view === 'map' ? 'list' : view, via: 'term' })
     seen.current.add(id)
     setGarmentId(id)
     openFull(story, id, !isDesktop())
@@ -162,7 +165,7 @@ function Explorer() {
       const map = mapRef.current
       map?.flyTo({ center: [g.lng, g.lat], zoom: Math.max(map.getZoom(), 5), offset: [isDesktop() ? -PANEL_SPACE / 2 : 0, 0], duration: 1600, essential: true })
     }
-    openGarment(g.id)
+    openGarment(g.id, 'surprise')
   }
 
   // Esc closes the innermost thing first: the panel, then the place list.
