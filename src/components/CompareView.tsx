@@ -12,6 +12,9 @@ import { assetUrl, has3d, type Garment } from '@/lib/data'
 import { log } from '@/lib/log'
 import { useStories, type Story } from '@/lib/micrio'
 import { cn } from '@/lib/utils'
+import garmentBackgrounds from '@/data/garment-backgrounds.json'
+
+const backgroundByGarment: Partial<Record<string, string>> = garmentBackgrounds
 
 const EASE = [0.2, 0.8, 0.2, 1] as const
 
@@ -23,6 +26,7 @@ type Props = { garment: Garment; show3d: boolean; initialStory?: string | null; 
  * In the grid condition there is no 3D, so it shows the photos large with the text.
  */
 export function CompareView({ garment, show3d, initialStory = null, onClose, onShowPlace, onRelated }: Props) {
+  const backgroundSource = backgroundByGarment[garment.id]
   const headingRef = useRef<HTMLHeadingElement>(null)
   const live = show3d && has3d(garment)
   const stories = useStories(live ? garment.micrio : null)
@@ -87,9 +91,20 @@ export function CompareView({ garment, show3d, initialStory = null, onClose, onS
       transition={{ duration: 0.3, ease: EASE }}
       className="fixed inset-0 z-[1400] flex flex-col overflow-hidden bg-background"
     >
+      {backgroundSource && (
+        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden bg-zinc-900">
+          <img
+            key={garment.id}
+            src={assetUrl(`garment-backgrounds/${garment.id}.webp`)}
+            alt=""
+            className="size-full object-cover"
+          />
+          <div className="absolute inset-0 bg-black/35" />
+        </div>
+      )}
       {/* Phone: the media sit on top and never scroll away, and only the text below scrolls, so a point on the spin
           and its story are on screen together. From 1024 px the panes and the text are three columns. */}
-      <div className={cn('flex min-h-0 flex-1 flex-col gap-3 p-3 lg:grid lg:gap-4 lg:p-5', live ? 'lg:grid-cols-[1.1fr_1fr_400px]' : 'lg:grid-cols-[1fr_420px]')}>
+      <div className={cn('relative flex min-h-0 flex-1 flex-col gap-3 p-3 lg:grid lg:gap-5 lg:px-8 lg:py-7', live ? 'lg:grid-cols-[1.1fr_1fr_400px]' : 'lg:grid-cols-[1fr_420px]')}>
         <div className="relative h-[46svh] shrink-0 lg:contents">
           {live && (
             <Pane label={garment.micrio ? '360° view' : '3D model'} delay={0} big={big === 'live'} onBig={(on) => setBig(on ? 'live' : null)} labelOnPhone={false} hiddenOnPhone={onPhone !== 'live'}>
@@ -189,6 +204,11 @@ export function CompareView({ garment, show3d, initialStory = null, onClose, onS
                   <Details garment={garment} onShowPlace={onShowPlace} />
                   <p className="mt-6 border-t border-border pt-5 text-[15px] leading-relaxed text-foreground/85">{gloss(garment.description)}</p>
                   <SourceLink garment={garment} className="mt-6" />
+                  {backgroundSource && (
+                    <a href={backgroundSource} target="_blank" rel="noreferrer" className="mt-3 block w-fit rounded-sm text-xs text-muted-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-primary">
+                      Background image source
+                    </a>
+                  )}
                   {onRelated && <Related garment={garment} onSelect={onRelated} className="mt-8 border-t border-border pt-6 [--bleed:1.25rem] lg:[--bleed:1.75rem]" />}
                 </motion.div>
               ) : (
