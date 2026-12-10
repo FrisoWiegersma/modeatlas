@@ -282,6 +282,17 @@ function StoryItem({ story, open, onToggle, onImage }: { story: Story; open: boo
         {open && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.28, ease: EASE }} className="overflow-hidden">
             <div lang={story.lang} className="px-2 pb-4 pl-[30px]">
+              {story.video && (
+                <iframe
+                  src={story.video.src}
+                  title={story.video.title}
+                  loading="lazy"
+                  allow="encrypted-media; picture-in-picture; fullscreen"
+                  sandbox="allow-scripts allow-same-origin allow-presentation"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  className="mb-3 aspect-video w-full rounded-xl bg-black ring-1 ring-black/5"
+                />
+              )}
               <RichText html={story.body} className="space-y-3 text-[15px] leading-relaxed text-foreground/85 [&_strong]:font-medium [&_strong]:text-foreground" />
               {story.images.length > 0 && (
                 <div className="mt-4 space-y-4 lg:hidden">
