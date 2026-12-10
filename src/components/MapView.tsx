@@ -111,7 +111,7 @@ export default function MapView({ places, period, selectedPlace, onSelectPlace, 
 
   return (
     // Dark leather around the globe, so the parchment world is the brightest thing on screen.
-    <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,#5A4632,#1C140D)]">
+    <div className="fm-map-backdrop absolute inset-0">
       <Map
         key={attempt} // a retry builds a new map: a map that lost WebGL never recovers on its own
         ref={mapRef}

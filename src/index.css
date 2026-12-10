@@ -75,6 +75,22 @@
 }
 /* ---------- ModeAtlas: map ---------- */
 
+/* The space around the globe: a night sky like an old celestial chart, faint stars over deep ink blue. */
+.fm-map-backdrop {
+    background:
+        radial-gradient(1px 1px at 12% 18%, rgb(255 255 255 / 0.55), transparent),
+        radial-gradient(1px 1px at 27% 72%, rgb(255 255 255 / 0.4), transparent),
+        radial-gradient(1.5px 1.5px at 41% 9%, rgb(255 244 214 / 0.6), transparent),
+        radial-gradient(1px 1px at 63% 88%, rgb(255 255 255 / 0.45), transparent),
+        radial-gradient(1px 1px at 78% 14%, rgb(255 255 255 / 0.5), transparent),
+        radial-gradient(1.5px 1.5px at 88% 62%, rgb(255 244 214 / 0.55), transparent),
+        radial-gradient(1px 1px at 6% 54%, rgb(255 255 255 / 0.35), transparent),
+        radial-gradient(1px 1px at 95% 35%, rgb(255 255 255 / 0.4), transparent),
+        radial-gradient(1px 1px at 52% 96%, rgb(255 255 255 / 0.3), transparent),
+        radial-gradient(1px 1px at 20% 40%, rgb(255 255 255 / 0.25), transparent),
+        radial-gradient(circle at 50% 45%, #2A3B52 0%, #152131 45%, #0A1019 100%);
+}
+
 .maplibregl-map {
     font: inherit;
 }
