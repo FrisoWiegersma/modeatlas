@@ -1,13 +1,15 @@
 import * as maplibregl from 'maplibre-gl'
 import maplibreWorker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import NumberFlow from '@number-flow/react'
-import { Info, Maximize, Minus, Plus, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Info, Maximize, Minus, Plus, X } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import Map, { AttributionControl, Marker, Popup, useMap, type MapRef } from 'react-map-gl/maplibre'
 import { GarmentImage } from '@/components/GarmentImage'
 import { clusterByPixels, countryName, coverOf, dotRadius, flag, inPeriod, mercator, type Garment, type Period, type Place } from '@/lib/data'
 import garments from '@/data/garments.json'
+import { KINDS, kindOf, ringOf, setFocus, useFocus, type Kind } from '@/lib/kinds'
+import { log } from '@/lib/log'
 import { cn, isDesktop, PANEL_SPACE } from '@/lib/utils'
 
 // This module is loaded lazily (MapLibre is ~1 MB), so the header and timeline paint first.
@@ -24,8 +26,51 @@ const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
 // Quieter base map: shop and transport icons go, roads and rails fade, so the garment photos carry the map.
 // Country names go too: a garment known only by its country sits on the country's centre, right on its name, and the
 // marker's tooltip and card name it anyway.
-const HIDDEN = /^(poi|airport|aeroway|label_country)/
+const HIDDEN = /^(poi|airport|aeroway|label_country|highway|road_shield|building-3d)/
 const ROAD = /^(road|highway|bridge|tunnel|railway)/
+
+// The vintage atlas look: liberty's own layers recoloured at load, so the tiles and labels stay the same. Parchment
+// land, sea-green water, warm shaded relief, and the coastline drawn as a line with two fading ripples offshore,
+// like an old printed atlas.
+const ATLAS = { land: '#EADCBF', water: '#B9CFC4', river: '#9DB8AC', green: '#E2D3B2', road: '#F4EBD8', casing: '#D6C29E', border: '#9C7F5A', label: '#4A3B2A', waterLabel: '#4F6E64', coast: '#6F8F84', glow: '#F3E3C0' }
+
+function atlas(m: maplibregl.Map) {
+  const set = (id: string, prop: string, v: unknown) => m.setPaintProperty(id, prop as 'fill-color', v as string)
+  for (const l of m.getStyle().layers) {
+    const id = l.id
+    if (l.type === 'background') set(id, 'background-color', ATLAS.land)
+    else if (id === 'natural_earth') {
+      set(id, 'raster-saturation', -0.4)
+      set(id, 'raster-opacity', 0.55)
+      set(id, 'raster-hue-rotate', 25)
+    } else if (id === 'water') set(id, 'fill-color', ATLAS.water)
+    else if (id.startsWith('waterway') && l.type === 'line') set(id, 'line-color', ATLAS.river)
+    else if (/^(park|landcover|landuse)/.test(id) && l.type === 'fill') {
+      set(id, 'fill-color', ATLAS.green)
+      set(id, 'fill-opacity', 0.6)
+    } else if (id === 'park_outline') m.setLayoutProperty(id, 'visibility', 'none')
+    else if (id === 'building') set(id, 'fill-color', ATLAS.green)
+    else if (l.type === 'line' && /^(road|bridge|tunnel)/.test(id)) set(id, 'line-color', /casing/.test(id) ? ATLAS.casing : ATLAS.road)
+    else if (/^boundary/.test(id)) set(id, 'line-color', ATLAS.border)
+    else if (l.type === 'symbol' && /^(water|waterway)/.test(id)) {
+      set(id, 'text-color', ATLAS.waterLabel)
+      set(id, 'text-halo-color', ATLAS.water)
+    } else if (l.type === 'symbol' && /^label/.test(id)) {
+      set(id, 'text-color', ATLAS.label)
+      set(id, 'text-halo-color', ATLAS.land)
+    }
+  }
+  // The water polygons drawn again as lines: the coastline, and two ripples that fade further out.
+  const before = m.getLayer('waterway_line_label') ? 'waterway_line_label' : undefined
+  const line = (id: string, offset: number, opacity: number, width: number) =>
+    m.addLayer({ id, type: 'line', source: 'openmaptiles', 'source-layer': 'water', paint: { 'line-color': ATLAS.coast, 'line-width': width, 'line-opacity': opacity, 'line-offset': offset } }, before)
+  line('coast-ripple-2', 7, 0.18, 0.6)
+  line('coast-ripple-1', 3.5, 0.35, 0.6)
+  line('coast', 0, 0.9, 0.9)
+  // Zoomed out the world is a globe in a warm glow; MapLibre flattens it to a map as you zoom in.
+  m.setProjection({ type: 'globe' })
+  m.setSky({ 'sky-color': ATLAS.glow, 'horizon-color': ATLAS.glow, 'fog-color': ATLAS.glow, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 4, 0.8, 7, 0] })
+}
 
 type Bounds = [number, number, number, number]
 const boundsOf = (ps: { lng: number; lat: number }[]): Bounds => {
@@ -35,7 +80,7 @@ const boundsOf = (ps: { lng: number; lat: number }[]): Bounds => {
 }
 const fitPadding = () => ({ top: HEADER_SPACE + 60, left: 60, right: 60, bottom: TIMELINE_SPACE })
 // Scales with the screen: on a phone, desktop padding is wider than the map and MapLibre refuses to fit.
-// Every garment's place, filtered or not: the first fit and "Show all places" use it. Filters never move the camera, and
+// Every garment's place, filtered or not: the fit button falls back to it. Filters never move the camera, and
 // with filters set before this lazy chunk arrived, the filtered set could be narrow or empty (empty bounds crash MapLibre).
 const ALL_BOUNDS = boundsOf(garments)
 
@@ -65,13 +110,15 @@ export default function MapView({ places, period, selectedPlace, onSelectPlace, 
   const desktop = isDesktop()
 
   return (
-    <div className="absolute inset-0 bg-[#F4F4F5]">
+    // Dark leather around the globe, so the parchment world is the brightest thing on screen.
+    <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,#5A4632,#1C140D)]">
       <Map
         key={attempt} // a retry builds a new map: a map that lost WebGL never recovers on its own
         ref={mapRef}
         mapLib={maplibregl}
         mapStyle={STYLE_URL}
-        initialViewState={{ bounds: ALL_BOUNDS, fitBoundsOptions: { padding: fitPadding() } }}
+        // The globe starts turned towards Europe, as large as the screen's height allows.
+        initialViewState={{ longitude: 18, latitude: 32, zoom: Math.max(1.3, Math.log2(window.innerHeight / 420)) }}
         style={{ position: 'absolute', inset: 0 }}
         minZoom={0.5}
         maxZoom={15}
@@ -94,6 +141,7 @@ export default function MapView({ places, period, selectedPlace, onSelectPlace, 
             if (HIDDEN.test(l.id)) e.target.setLayoutProperty(l.id, 'visibility', 'none')
             else if (l.type === 'line' && ROAD.test(l.id)) e.target.setPaintProperty(l.id, 'line-opacity', 0.35)
           }
+          atlas(e.target)
         }}
         onClick={onClosePlace}
       >
@@ -154,6 +202,7 @@ export default function MapView({ places, period, selectedPlace, onSelectPlace, 
         )}
       </AnimatePresence>
       <ZoomControls mapRef={mapRef} places={places} />
+      <Legend places={places} />
     </div>
   )
 }
@@ -235,7 +284,13 @@ function Dot({ members, period, intro, splitFrom, selected, onActivate, onPeek }
       : `${members.slice(0, -1).map((p) => p.name).join(', ')} and ${members.at(-1)!.name}`
     : anchor.name
   // A group fans out one photo per place; a single place shows its own cover.
-  const covers = members.slice(0, 3).map((p) => coverOf([p], period))
+  const focus = useFocus()
+  // With a kind highlighted, each place shows a photo of that kind when it has one, so the photo matches the highlight.
+  const covers = members.slice(0, 3).map((p) => (focus && p.garments.find((g) => inPeriod(g, period) && kindOf(g)?.id === focus)) || coverOf([p], period))
+  const liveGarments = members.flatMap((p) => p.garments).filter((g) => inPeriod(g, period))
+  const dim = !!focus && !liveGarments.some((g) => kindOf(g)?.id === focus)
+  // The kinds in words, for the tooltip and screen readers, so the ring colour is never the only cue.
+  const kinds = KINDS.filter((k) => liveGarments.some((g) => kindOf(g) === k))
   // While the period moves (or Play runs), a place that gains its first garment sends out a ring, so arrivals catch the eye.
   const [arrivals, setArrivals] = useState({ live, n: 0 })
   if (arrivals.live !== live) setArrivals({ live, n: arrivals.live === 0 && live > 0 ? arrivals.n + 1 : arrivals.n })
@@ -285,7 +340,7 @@ function Dot({ members, period, intro, splitFrom, selected, onActivate, onPeek }
       >
         <motion.button
           type="button"
-          aria-label={`${only ? `${only.title}, ${only.dateLabel}, ` : ''}${names}, ${countText}${isGroup ? '. Zoom in to see each place.' : ''}`}
+          aria-label={`${only ? `${only.title}, ${only.dateLabel}, ` : ''}${names}, ${countText}${kinds.length ? `, ${kinds.map((k) => k.label).join(', ')}` : ''}${isGroup ? '. Zoom in to see each place.' : ''}`}
           aria-pressed={isGroup ? undefined : selected}
           onPointerEnter={peek}
           onPointerLeave={() => clearTimeout(peekTimer.current)}
@@ -295,7 +350,7 @@ function Dot({ members, period, intro, splitFrom, selected, onActivate, onPeek }
           transition={{ type: 'spring', stiffness: 260, damping: 22 }}
           className="peer relative cursor-pointer rounded-full transition-[scale] duration-200 ease-out outline-none hover:scale-[1.08] active:scale-95 focus-visible:ring-[3px] focus-visible:ring-foreground"
         >
-          <PhotoDot covers={covers} live={live > 0} count={live} selected={selected} />
+          <PhotoDot covers={covers} live={live > 0} count={live} selected={selected} ring={ringOf(liveGarments)} dim={dim} />
           {arrivals.n > 0 && !reducedMotion && (
             <motion.span
               key={arrivals.n}
@@ -324,6 +379,7 @@ function Dot({ members, period, intro, splitFrom, selected, onActivate, onPeek }
                   <span className="mt-0.5 block text-xs text-muted-foreground">
                     {names}, {only.dateLabel}
                   </span>
+                  <KindTag garment={only} className="mt-1.5" />
                 </span>
               </span>
             ) : (
@@ -337,6 +393,16 @@ function Dot({ members, period, intro, splitFrom, selected, onActivate, onPeek }
                   {total > 4 && <span className="grid h-12 w-9 place-items-center rounded-md bg-muted text-xs text-muted-foreground tabular-nums">+{total - 4}</span>}
                 </span>
                 <span className="mt-2 block px-1 text-sm font-medium text-foreground">{names}</span>
+                {kinds.length > 0 && (
+                  <span className="mt-1 flex flex-wrap gap-x-2.5 gap-y-1 px-1">
+                    {kinds.map((k) => (
+                      <span key={k.id} className="inline-flex items-center gap-1.5 text-xs text-foreground">
+                        <KindRing kind={k} />
+                        {k.label}
+                      </span>
+                    ))}
+                  </span>
+                )}
                 <span className="block px-1 pb-0.5 text-xs text-muted-foreground">{live < total ? countText : 'Click to zoom in'}</span>
               </>
             )}
@@ -350,9 +416,11 @@ function Dot({ members, period, intro, splitFrom, selected, onActivate, onPeek }
 /**
  * How a place looks on the map: its photo in a round frame, with the count in a badge. A group fans the photos of its
  * first places behind it, so "several places" reads by shape too. Outside the period the photo goes grey and faint.
- * The map key draws this same component, so it can't drift from the map.
+ * In the period the frame is a ring in the colour of its kind of dress (`ring`). The map key draws this same
+ * component, so it can't drift from the map.
  */
-function PhotoDot({ covers, live, count, selected = false }: { covers: Garment[]; live: boolean; count: number; selected?: boolean }) {
+function PhotoDot({ covers, live, count, selected = false, ring = null, dim = false }: { covers: Garment[]; live: boolean; count: number; selected?: boolean; ring?: string | null; dim?: boolean }) {
+  if (live && ring) return <RingDot covers={covers} count={count} selected={selected} ring={ring} dim={dim} />
   const frame = cn(
     'absolute inset-0 overflow-hidden rounded-full bg-muted transition-[filter,opacity,box-shadow] duration-300',
     // Selected: the frame itself turns blue, so there is one circle, not a second ring around it.
@@ -378,6 +446,149 @@ function PhotoDot({ covers, live, count, selected = false }: { covers: Garment[]
         </span>
       )}
     </>
+  )
+}
+
+/**
+ * The photo inside a ring in its kind's colour; a place with several kinds gets a ring cut into slices by share.
+ * Selected: a dark outline outside the ring, since the ring's colour already means something. `dim`: another kind is
+ * highlighted in the legend.
+ */
+function RingDot({ covers, count, selected, ring, dim }: { covers: Garment[]; count: number; selected: boolean; ring: string; dim: boolean }) {
+  return (
+    <span className={cn('absolute inset-0 transition-[opacity,filter] duration-300', dim && 'opacity-25 grayscale')}>
+      <span aria-hidden className={cn('absolute -inset-1 rounded-full shadow-[0_4px_14px_-2px_rgb(0_0_0/0.35)]', selected && 'outline-[2.5px] outline-offset-2 outline-foreground outline')} style={{ background: ring }} />
+      <span aria-hidden className="absolute inset-0 overflow-hidden rounded-full bg-muted shadow-[0_0_0_1.5px_#fff]">
+        <GarmentImage garment={covers[0]} size="thumb" />
+      </span>
+      {count > 1 && (
+        <span aria-hidden className="absolute -right-2 -bottom-1.5 min-w-5 rounded-full bg-foreground px-1.5 py-0.5 text-center font-heading text-[11px] leading-none font-medium text-white tabular-nums shadow-[0_0_0_2px_#fff]">
+          <NumberFlow value={count} />
+        </span>
+      )}
+    </span>
+  )
+}
+
+/** A small ring in a kind's colour, the same mark as around the photos on the map. */
+function KindRing({ kind, size = 2.5 }: { kind: Kind; size?: number }) {
+  return <span aria-hidden className="block shrink-0 rounded-full" style={{ width: size * 4, height: size * 4, boxShadow: `inset 0 0 0 ${size}px ${kind.colour}` }} />
+}
+
+/** A garment's kind of dress: its ring and its name. */
+function KindTag({ garment, className }: { garment: Garment; className?: string }) {
+  const kind = kindOf(garment)
+  if (!kind) return null
+  return (
+    <span className={cn('flex items-center gap-1.5 text-xs text-foreground/80', className)}>
+      <KindRing kind={kind} />
+      {kind.label}
+    </span>
+  )
+}
+
+// The legend minimises the way the timeline does: the same spring and the same fade.
+const MORPH = { type: 'spring', stiffness: 380, damping: 34 } as const
+const FADE = { initial: { opacity: 0, filter: 'blur(4px)' }, animate: { opacity: 1, filter: 'blur(0px)' }, exit: { opacity: 0, filter: 'blur(4px)' }, transition: { duration: 0.2 } }
+const WHEEL = `conic-gradient(${KINDS.map((k, i) => `${k.colour} ${i * 72}deg ${(i + 1) * 72}deg`).join(',')})`
+
+/**
+ * What the ring colours mean, always on screen next to the map. A row highlights its kind on the map and in the
+ * timeline; Filters hides garments, this only highlights. Minimised, it morphs into a pill like the timeline, and
+ * still names the highlighted kind, so faded markers are never unexplained. Desktop only, like the map key.
+ */
+function Legend({ places }: { places: Place[] }) {
+  const focus = useFocus()
+  const shown = places.flatMap((p) => p.garments)
+  const focused = KINDS.find((k) => k.id === focus)
+  const [mini, setMini] = useState(false)
+  const toggleMini = (next: boolean) => {
+    setMini(next)
+    log('legend_minimise', { minimised: next })
+  }
+  const highlight = (id: string | null) => {
+    setFocus(id)
+    log('kind_highlight', { kind: id })
+  }
+  const wheel = <span aria-hidden className="size-3.5 shrink-0 rounded-full" style={{ background: WHEEL, mask: 'radial-gradient(circle, transparent 3.5px, #000 4px)' }} />
+  return (
+    <motion.section
+      layout
+      transition={MORPH}
+      aria-label="Kind of dress"
+      // The radius lives in style, so motion keeps the corners round while the card scales into a pill and back.
+      style={{ borderRadius: mini ? 24 : 18 }}
+      className={cn('fm-map-legend absolute top-4 right-4 z-[1000] overflow-hidden bg-white/90 shadow-float ring-1 ring-black/5 backdrop-blur-md max-md:hidden', mini ? 'p-1.5' : 'w-[272px] p-3')}
+    >
+      <AnimatePresence mode="popLayout" initial={false}>
+        {mini ? (
+          <motion.button
+            key="mini"
+            layout="position"
+            {...FADE}
+            type="button"
+            onClick={() => toggleMini(false)}
+            aria-expanded={false}
+            aria-label={`Show kind of dress${focused ? `, ${focused.label} highlighted` : ''}`}
+            className="group flex h-9 items-center gap-2 rounded-full px-2.5 text-[13px] font-medium whitespace-nowrap text-foreground transition-[background-color,scale] hover:bg-black/[0.04] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            {focused ? <KindRing kind={focused} size={3.5} /> : wheel}
+            <span>
+              Kind of dress
+              {focused && <span className="font-normal text-muted-foreground">: {focused.label}</span>}
+            </span>
+            <ChevronDown className="size-4 text-muted-foreground transition-transform group-hover:translate-y-0.5" aria-hidden />
+          </motion.button>
+        ) : (
+          <motion.div key="full" layout="position" {...FADE}>
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <h2 className="px-2 pt-0.5 text-[13px] font-medium text-foreground">Kind of dress</h2>
+                <p className="flex items-center gap-1.5 px-2 pt-0.5 pb-2 text-xs text-muted-foreground">
+                  {wheel}
+                  The colour of the ring around each photo
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => toggleMini(true)}
+                aria-expanded
+                aria-label="Minimise kind of dress"
+                title="Minimise kind of dress"
+                className="-mt-0.5 -mr-0.5 grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-[background-color,color,scale] hover:bg-black/[0.05] hover:text-foreground active:scale-90 focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <ChevronUp className="size-4" />
+              </button>
+            </div>
+            <ul>
+              {KINDS.map((k) => {
+                const on = focus === k.id
+                return (
+                  <li key={k.id}>
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => highlight(on ? null : k.id)}
+                      className={cn('flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] transition-[background-color,opacity] hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary', on && 'bg-muted', focus && !on && 'opacity-45')}
+                    >
+                      <span className="mt-0.5 self-start">
+                        <KindRing kind={k} size={3.5} />
+                      </span>
+                      <span className="flex-1">
+                        <span className="block text-foreground">{k.label}</span>
+                        <span className="block text-xs leading-snug text-muted-foreground">{k.hint}</span>
+                      </span>
+                      <span className="text-muted-foreground tabular-nums">{shown.filter((g) => kindOf(g) === k).length}</span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+            <p className="mt-1 border-t border-black/5 px-2 pt-2 text-xs text-muted-foreground">{focus ? 'Highlighted on the map. Click it again to show all.' : 'Click one to highlight it on the map. To hide garments, use Filters.'}</p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.section>
   )
 }
 
@@ -503,7 +714,7 @@ function KeyRow({ count, group, children }: { count: number; group?: boolean; ch
     <li className="flex items-center gap-3">
       <span aria-hidden className="grid size-12 shrink-0 place-items-center">
         <span className="relative" style={{ width: size, height: size }}>
-          <PhotoDot covers={KEY_PHOTOS.slice(0, group ? 3 : 1)} live={count > 0} count={count} />
+          <PhotoDot covers={KEY_PHOTOS.slice(0, group ? 3 : 1)} live={count > 0} count={count} ring={ringOf(KEY_PHOTOS.slice(0, group ? 3 : 1))} />
         </span>
       </span>
       {children}
@@ -561,6 +772,7 @@ function PlaceList({ place, period, selectedId, onSelect, onClose }: PlaceListPr
                     {g.dateLabel}
                     {!live && ', outside period'}
                   </span>
+                  <KindTag garment={g} className={cn('mt-1', !live && 'opacity-50')} />
                 </span>
               </button>
             </motion.li>

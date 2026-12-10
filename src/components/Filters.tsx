@@ -141,7 +141,7 @@ export function Filters({ garments, value, onChange, shown, period, onPeriodChan
                   </fieldset>
                 )}
                 <fieldset>
-                  <legend className="text-[13px] text-muted-foreground">Type</legend>
+                  <legend className="text-[13px] text-muted-foreground">Garment type</legend>
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
                     {allTypes.map((o, i) => {
                       const on = value.types.includes(o.value)

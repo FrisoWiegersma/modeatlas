@@ -124,10 +124,12 @@
 
 /* Keep zoom and attribution to the left of the open panel. */
 .maplibregl-ctrl-bottom-right,
-.fm-map-controls { transition: right 0.3s ease-out; }
+.fm-map-controls,
+.fm-map-legend { transition: right 0.3s ease-out; }
 @media (min-width: 768px) {
     .fm-panel-open .maplibregl-ctrl-bottom-right { right: var(--panel-space); }
-    .fm-panel-open .fm-map-controls { right: var(--panel-space); }
+    .fm-panel-open .fm-map-controls,
+    .fm-panel-open .fm-map-legend { right: var(--panel-space); }
 }
 
 /* Micrio 360° viewer: keep its points in ModeAtlas's cobalt, hide its own popup, toolbar, buttons and tour bar

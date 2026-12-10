@@ -2,6 +2,7 @@
 import { applyFilters, coverOf, byDate, clusterByPixels, groupByPlace, histogram, inPeriod, countryName, flag, flagColours, mercator, options, shiftWindow, snapToEnd, type Garment } from './data.ts'
 import garmentsData from '../data/garments.json' with { type: 'json' }
 import garmentBackgrounds from '../data/garment-backgrounds.json' with { type: 'json' }
+import kinds from '../data/kinds.json' with { type: 'json' }
 
 function check(ok: boolean, msg: string) {
   if (!ok) throw new Error(`check failed: ${msg}`)
@@ -76,5 +77,11 @@ check(new Set(Object.values(backgrounds)).size === garmentsData.length, 'all gar
 for (const { id } of garmentsData) {
   check(!!backgrounds[id], `background source for ${id}`)
 }
+
+// Kind of dress: every garment has one of the five kinds, and the file names no garment that doesn't exist.
+const KIND_IDS = ['traditional', 'fashion', 'court', 'art', 'stage']
+const kindById: Record<string, string> = kinds
+for (const { id } of garmentsData) check(KIND_IDS.includes(kindById[id]), `kind of dress for ${id}`)
+check(Object.keys(kindById).length === garmentsData.length, 'no kinds for garments that are gone')
 
 console.log('data checks passed')

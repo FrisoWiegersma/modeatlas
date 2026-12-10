@@ -5,6 +5,7 @@ import { gloss } from '@/components/Glossary'
 import { Media } from '@/components/Media'
 import { Related } from '@/components/Related'
 import { flagColours, garmentFields, type Garment } from '@/lib/data'
+import { kindOf } from '@/lib/kinds'
 import { cn } from '@/lib/utils'
 
 type Props = {
@@ -86,9 +87,12 @@ export function ObjectPanel({ garment, show3d, onClose, onShowPlace, onOpenFull,
 
 /** Label and value rows. Unknown values are left out. */
 export function Details({ garment, onShowPlace, className }: { garment: Garment; onShowPlace?: (g: Garment) => void; className?: string }) {
+  const kind = kindOf(garment)
   return (
     <dl className={cn('grid grid-cols-[112px_1fr] gap-x-4 gap-y-2.5 text-sm', className)}>
       {garmentFields(garment)
+        // "Garment type" says what the object is; "Kind of dress" which tradition it belongs to, the map's ring colour.
+        .flatMap(([label, value]): [string, string | null][] => (label === 'Type' ? [['Garment type', value], ['Kind of dress', kind?.label ?? null]] : [[label, value]]))
         .filter(([, value]) => value)
         .map(([label, value]) => (
           <div key={label} className="contents">
@@ -102,7 +106,12 @@ export function Details({ garment, onShowPlace, className }: { garment: Garment;
                 >
                   {value}
                 </button>
-              ) : label === 'Material' || label === 'Technique' || label === 'Type' || label === 'Maker' ? (
+              ) : label === 'Kind of dress' && kind ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden className="size-2.5 rounded-full" style={{ boxShadow: `inset 0 0 0 2.5px ${kind.colour}` }} />
+                  {value}
+                </span>
+              ) : label === 'Material' || label === 'Technique' || label === 'Garment type' || label === 'Maker' ? (
                 gloss(value!)
               ) : (
                 value
