@@ -66,6 +66,11 @@ export function TimelineView({ garments, period, selectedId, onSelect, panelOpen
   }
   const active = dates[activeIndex] ?? dates[0]
   const periodImage = active && (periodImages.findLast(({ start }) => start <= active.start) ?? periodImages[0])
+  // The eras on either side load ahead, so scrolling into one shows its picture straight away.
+  useEffect(() => {
+    const i = periodImages.findIndex((p) => p === periodImage)
+    for (const p of [periodImages[i - 1], periodImages[i + 1]]) if (p) new Image().src = `${import.meta.env.BASE_URL}timeline/${p.start}.webp`
+  }, [periodImage])
   const reducedMotion = !!useReducedMotion()
   const markerId = useId()
 

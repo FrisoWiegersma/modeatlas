@@ -15,7 +15,7 @@ import { ContinuousTabs } from '@/components/watermelon/continuous-tabs'
 import { MorphingButton } from '@/components/watermelon/morphing-button'
 import { ShimmerButton } from '@/components/watermelon/shimmer-button'
 import garmentsData from '@/data/garments.json'
-import { applyFilters, groupByPlace, inPeriod, MAX_YEAR, MIN_YEAR, NO_FILTERS, type Filters as FilterState, type Garment, type Period } from '@/lib/data'
+import { applyFilters, assetUrl, groupByPlace, inPeriod, MAX_YEAR, MIN_YEAR, NO_FILTERS, type Filters as FilterState, type Garment, type Period } from '@/lib/data'
 import { isAdmin, lockedView, log } from '@/lib/log'
 import { isDesktop, PANEL_SPACE } from '@/lib/utils'
 
@@ -53,6 +53,10 @@ function Explorer() {
   const filtered = useMemo(() => termGarments ?? applyFilters(garments, filters), [termGarments, filters])
   const places = useMemo(() => groupByPlace(filtered, period), [filtered, period])
   const garment = garments.find((g) => g.id === garmentId) ?? null
+  // The full page's background is large; start it while the panel is open, so the full page has it when it opens.
+  useEffect(() => {
+    if (garment) new Image().src = assetUrl(`garment-backgrounds/${garment.id}.webp`)
+  }, [garment])
 
   // Logging (roadmap F10). Event names are fixed once a study starts; add new ones, never rename.
   useEffect(() => log('session_start', { view, width: window.innerWidth, height: window.innerHeight }), []) // eslint-disable-line react-hooks/exhaustive-deps
