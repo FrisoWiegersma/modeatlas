@@ -29,48 +29,58 @@ const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
 const HIDDEN = /^(poi|airport|aeroway|label_country|highway|road_shield|building-3d)/
 const ROAD = /^(road|highway|bridge|tunnel|railway)/
 
-// The vintage atlas look: liberty's own layers recoloured at load, so the tiles and labels stay the same. Parchment
-// land, sea-green water, warm shaded relief, and the coastline drawn as a line with two fading ripples offshore,
-// like an old printed atlas.
+// The vintage atlas look: liberty's own layers recoloured, so the tiles and labels stay the same. Parchment land,
+// sea-green water, warm shaded relief, and the coastline drawn as a line with two fading ripples offshore, like an old
+// printed atlas.
 const ATLAS = { land: '#EADCBF', water: '#B9CFC4', river: '#9DB8AC', green: '#E2D3B2', road: '#F4EBD8', casing: '#D6C29E', border: '#9C7F5A', label: '#4A3B2A', waterLabel: '#4F6E64', coast: '#6F8F84', glow: '#F3E3C0' }
 
-function atlas(m: maplibregl.Map) {
-  const set = (id: string, prop: string, v: unknown) => m.setPaintProperty(id, prop as 'fill-color', v as string)
-  for (const l of m.getStyle().layers) {
+// The style is changed before the map gets it, not in onLoad: load fires after the first frame, so the map showed flat
+// and in liberty's own colours, with shop icons and country names, before it turned into the atlas globe.
+function atlasStyle(style: maplibregl.StyleSpecification): maplibregl.StyleSpecification {
+  const layers = style.layers.map((l) => {
     const id = l.id
-    if (l.type === 'background') set(id, 'background-color', ATLAS.land)
-    else if (id === 'natural_earth') {
-      set(id, 'raster-saturation', -0.4)
-      set(id, 'raster-opacity', 0.55)
-      set(id, 'raster-hue-rotate', 25)
-    } else if (id === 'water') set(id, 'fill-color', ATLAS.water)
-    else if (id.startsWith('waterway') && l.type === 'line') set(id, 'line-color', ATLAS.river)
-    else if (/^(park|landcover|landuse)/.test(id) && l.type === 'fill') {
-      set(id, 'fill-color', ATLAS.green)
-      set(id, 'fill-opacity', 0.6)
-    } else if (id === 'park_outline') m.setLayoutProperty(id, 'visibility', 'none')
-    else if (id === 'building') set(id, 'fill-color', ATLAS.green)
-    else if (l.type === 'line' && /^(road|bridge|tunnel)/.test(id)) set(id, 'line-color', /casing/.test(id) ? ATLAS.casing : ATLAS.road)
-    else if (/^boundary/.test(id)) set(id, 'line-color', ATLAS.border)
-    else if (l.type === 'symbol' && /^(water|waterway)/.test(id)) {
-      set(id, 'text-color', ATLAS.waterLabel)
-      set(id, 'text-halo-color', ATLAS.water)
-    } else if (l.type === 'symbol' && /^label/.test(id)) {
-      set(id, 'text-color', ATLAS.label)
-      set(id, 'text-halo-color', ATLAS.land)
-    }
-  }
+    const paint: Record<string, unknown> = { ...(l as { paint?: object }).paint }
+    const layout: Record<string, unknown> = { ...(l as { layout?: object }).layout }
+    if (HIDDEN.test(id) || id === 'park_outline') layout.visibility = 'none'
+    if (l.type === 'line' && ROAD.test(id)) paint['line-opacity'] = 0.35
+    if (l.type === 'background') paint['background-color'] = ATLAS.land
+    else if (id === 'natural_earth') Object.assign(paint, { 'raster-saturation': -0.4, 'raster-opacity': 0.55, 'raster-hue-rotate': 25 })
+    else if (id === 'water') paint['fill-color'] = ATLAS.water
+    else if (id.startsWith('waterway') && l.type === 'line') paint['line-color'] = ATLAS.river
+    else if (/^(park|landcover|landuse)/.test(id) && l.type === 'fill') Object.assign(paint, { 'fill-color': ATLAS.green, 'fill-opacity': 0.6 })
+    else if (id === 'building') paint['fill-color'] = ATLAS.green
+    else if (l.type === 'line' && /^(road|bridge|tunnel)/.test(id)) paint['line-color'] = /casing/.test(id) ? ATLAS.casing : ATLAS.road
+    else if (/^boundary/.test(id)) paint['line-color'] = ATLAS.border
+    else if (l.type === 'symbol' && /^(water|waterway)/.test(id)) Object.assign(paint, { 'text-color': ATLAS.waterLabel, 'text-halo-color': ATLAS.water })
+    else if (l.type === 'symbol' && /^label/.test(id)) Object.assign(paint, { 'text-color': ATLAS.label, 'text-halo-color': ATLAS.land })
+    return { ...l, paint, layout } as maplibregl.LayerSpecification
+  })
   // The water polygons drawn again as lines: the coastline, and two ripples that fade further out.
-  const before = m.getLayer('waterway_line_label') ? 'waterway_line_label' : undefined
-  const line = (id: string, offset: number, opacity: number, width: number) =>
-    m.addLayer({ id, type: 'line', source: 'openmaptiles', 'source-layer': 'water', paint: { 'line-color': ATLAS.coast, 'line-width': width, 'line-opacity': opacity, 'line-offset': offset } }, before)
-  line('coast-ripple-2', 7, 0.18, 0.6)
-  line('coast-ripple-1', 3.5, 0.35, 0.6)
-  line('coast', 0, 0.9, 0.9)
-  // Zoomed out the world is a globe in a warm glow; MapLibre flattens it to a map as you zoom in.
-  m.setProjection({ type: 'globe' })
-  m.setSky({ 'sky-color': ATLAS.glow, 'horizon-color': ATLAS.glow, 'fog-color': ATLAS.glow, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 4, 0.8, 7, 0] })
+  const line = (id: string, offset: number, opacity: number, width: number): maplibregl.LayerSpecification => ({ id, type: 'line', source: 'openmaptiles', 'source-layer': 'water', paint: { 'line-color': ATLAS.coast, 'line-width': width, 'line-opacity': opacity, 'line-offset': offset } })
+  const at = layers.findIndex((l) => l.id === 'waterway_line_label')
+  layers.splice(at < 0 ? layers.length : at, 0, line('coast-ripple-2', 7, 0.18, 0.6), line('coast-ripple-1', 3.5, 0.35, 0.6), line('coast', 0, 0.9, 0.9))
+  return {
+    ...style,
+    layers,
+    // Zoomed out the world is a globe in a warm glow; MapLibre flattens it to a map as you zoom in.
+    projection: { type: 'globe' },
+    sky: { 'sky-color': ATLAS.glow, 'horizon-color': ATLAS.glow, 'fog-color': ATLAS.glow, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 4, 0.8, 7, 0] },
+  }
 }
+
+// Fetched once per page; a failed fetch is forgotten, so Try again fetches it anew.
+let styleRequest: Promise<maplibregl.StyleSpecification> | undefined
+const loadStyle = () =>
+  (styleRequest ??= fetch(STYLE_URL)
+    .then((r) => {
+      if (!r.ok) throw new Error(`style ${r.status}`)
+      return r.json()
+    })
+    .then(atlasStyle)
+    .catch((e) => {
+      styleRequest = undefined
+      throw e
+    }))
 
 type Bounds = [number, number, number, number]
 const boundsOf = (ps: { lng: number; lat: number }[]): Bounds => {
@@ -105,6 +115,23 @@ export default function MapView({ places, period, selectedPlace, onSelectPlace, 
   const [mapError, setMapError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const loaded = useRef(false)
+  const [style, setStyle] = useState<maplibregl.StyleSpecification | null>(null)
+  // The map fades in on its first complete frame, instead of tiles popping in one by one.
+  const [shown, setShown] = useState(false)
+  const unreachable = "The map couldn't reach its map service. Check the connection, or whether a blocker stops openfreemap.org."
+  useEffect(() => {
+    let live = true
+    loadStyle().then(
+      (s) => live && setStyle(s),
+      (e) => {
+        console.error('[ModeAtlas] map style', e)
+        if (live) setMapError(unreachable)
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [attempt])
   const place = places.find((p) => p.name === selectedPlace)
   // Read per render: a resize across the breakpoint switches at the next render, which is good enough for a popup.
   const desktop = isDesktop()
@@ -112,61 +139,59 @@ export default function MapView({ places, period, selectedPlace, onSelectPlace, 
   return (
     // Dark leather around the globe, so the parchment world is the brightest thing on screen.
     <div className="fm-map-backdrop absolute inset-0">
-      <Map
-        key={attempt} // a retry builds a new map: a map that lost WebGL never recovers on its own
-        ref={mapRef}
-        mapLib={maplibregl}
-        mapStyle={STYLE_URL}
-        // The globe starts turned towards Europe, as large as the screen's height allows.
-        initialViewState={{ longitude: 18, latitude: 32, zoom: Math.max(1.3, Math.log2(window.innerHeight / 420)) }}
-        style={{ position: 'absolute', inset: 0 }}
-        minZoom={0.5}
-        maxZoom={15}
-        dragRotate={false}
-        pitchWithRotate={false}
-        touchPitch={false}
-        attributionControl={false}
-        onError={(e) => {
-          console.error('[ModeAtlas] map error', e.error)
-          // WebGL problems and a style that never arrived stop the map for good; later tile hiccups don't.
-          if (/webgl/i.test(e.error?.message ?? '')) setMapError('Your browser has 3D graphics (WebGL) switched off, and the map needs it. Turning on hardware acceleration in the browser settings usually fixes this.')
-          else if (!loaded.current) setMapError("The map couldn't reach its map service. Check the connection, or whether a blocker stops openfreemap.org.")
-        }}
-        onLoad={(e) => {
-          loaded.current = true
-          setMapError(null)
-          e.target.touchZoomRotate.disableRotation()
-          e.target.keyboard.disableRotation()
-          for (const l of e.target.getStyle().layers) {
-            if (HIDDEN.test(l.id)) e.target.setLayoutProperty(l.id, 'visibility', 'none')
-            else if (l.type === 'line' && ROAD.test(l.id)) e.target.setPaintProperty(l.id, 'line-opacity', 0.35)
-          }
-          atlas(e.target)
-        }}
-        onClick={onClosePlace}
-      >
-        <AttributionControl position="bottom-right" compact={false} customAttribution='Garments: <a href="https://www.modemuze.nl" target="_blank" rel="noreferrer">Modemuze</a>' />
-        <Dots places={places} period={period} selectedPlace={selectedPlace} selectedGarment={selectedGarment} onSelectPlace={onSelectPlace} onSelectGarment={onSelectGarment} onClosePlace={onClosePlace} />
-        <KeepInView garment={selectedGarment} />
-        {place && desktop && (
-          <Popup
-            key={place.name}
-            longitude={place.lng}
-            latitude={place.lat}
-            anchor="bottom"
-            offset={dotRadius(place.inPeriod) + 8}
-            closeButton={false}
-            closeOnClick={false}
-            closeOnMove={false}
-            focusAfterOpen={false}
-            maxWidth="none"
-            className="fm-popup"
-          >
-            <PlaceList place={place} period={period} selectedId={selectedGarment?.id} onSelect={onSelectGarment} onClose={onClosePlace} />
-            <PopupInView panelOpen={!!selectedGarment} />
-          </Popup>
-        )}
-      </Map>
+      {style && (
+        <Map
+          key={attempt} // a retry builds a new map: a map that lost WebGL never recovers on its own
+          ref={mapRef}
+          mapLib={maplibregl}
+          mapStyle={style}
+          // The globe starts turned towards Europe, as large as the screen's height allows.
+          initialViewState={{ longitude: 18, latitude: 32, zoom: Math.max(1.3, Math.log2(window.innerHeight / 420)) }}
+          style={{ position: 'absolute', inset: 0, opacity: shown ? 1 : 0, transition: 'opacity 450ms ease-out' }}
+          minZoom={0.5}
+          maxZoom={15}
+          dragRotate={false}
+          pitchWithRotate={false}
+          touchPitch={false}
+          attributionControl={false}
+          onError={(e) => {
+            console.error('[ModeAtlas] map error', e.error)
+            // WebGL problems and a style that never arrived stop the map for good; later tile hiccups don't.
+            if (/webgl/i.test(e.error?.message ?? '')) setMapError('Your browser has 3D graphics (WebGL) switched off, and the map needs it. Turning on hardware acceleration in the browser settings usually fixes this.')
+            else if (!loaded.current) setMapError(unreachable)
+          }}
+          onLoad={(e) => {
+            loaded.current = true
+            setMapError(null)
+            e.target.touchZoomRotate.disableRotation()
+            e.target.keyboard.disableRotation()
+            setShown(true)
+          }}
+          onClick={onClosePlace}
+        >
+          <AttributionControl position="bottom-right" compact={false} customAttribution='Garments: <a href="https://www.modemuze.nl" target="_blank" rel="noreferrer">Modemuze</a>' />
+          <Dots places={places} period={period} selectedPlace={selectedPlace} selectedGarment={selectedGarment} onSelectPlace={onSelectPlace} onSelectGarment={onSelectGarment} onClosePlace={onClosePlace} />
+          <KeepInView garment={selectedGarment} />
+          {place && desktop && (
+            <Popup
+              key={place.name}
+              longitude={place.lng}
+              latitude={place.lat}
+              anchor="bottom"
+              offset={dotRadius(place.inPeriod) + 8}
+              closeButton={false}
+              closeOnClick={false}
+              closeOnMove={false}
+              focusAfterOpen={false}
+              maxWidth="none"
+              className="fm-popup"
+            >
+              <PlaceList place={place} period={period} selectedId={selectedGarment?.id} onSelect={onSelectGarment} onClose={onClosePlace} />
+              <PopupInView panelOpen={!!selectedGarment} />
+            </Popup>
+          )}
+        </Map>
+      )}
       {mapError && (
         <div role="alert" className="absolute top-1/3 left-1/2 z-[1000] w-[min(360px,calc(100%-2rem))] -translate-x-1/2 rounded-[18px] bg-white/90 px-6 py-5 text-center shadow-float ring-1 ring-black/5 backdrop-blur-md">
           <p className="font-heading text-xl text-foreground">The map didn't load</p>
@@ -176,6 +201,8 @@ export default function MapView({ places, period, selectedPlace, onSelectPlace, 
             type="button"
             onClick={() => {
               setMapError(null)
+              setShown(false)
+              loaded.current = false
               setAttempt((n) => n + 1)
             }}
             className="mt-4 rounded-full bg-foreground px-4 py-2 text-sm font-medium text-white transition-[scale,background-color] hover:bg-zinc-800 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
